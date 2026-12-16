@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"flowmusic2api/internal/config"
@@ -23,19 +25,89 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"golang.org/x/sync/singleflight"
 )
+
+type s3ClientKey struct {
+	endpointHost   string
+	region         string
+	accessKey      string
+	secretKey      string
+	proxyURL       string
+	secure         bool
+	forcePathStyle bool
+}
 
 type Cache struct {
 	cfg        config.Config
 	store      *store.Store
 	httpClient *http.Client
+
+	clientMu     sync.RWMutex
+	proxyClients map[string]*http.Client
+
+	s3Mu      sync.RWMutex
+	s3Clients map[s3ClientKey]*minio.Client
+
+	sf singleflight.Group
 }
 
 const maxCacheBytes int64 = 1024 * 1024 * 1024
 const cacheHealthcheckContent = "flowmusic2api cache healthcheck\n"
 
 func NewCache(cfg config.Config, db *store.Store, httpClient *http.Client) *Cache {
-	return &Cache{cfg: cfg, store: db, httpClient: httpClient}
+	return &Cache{
+		cfg:          cfg,
+		store:        db,
+		httpClient:   httpClient,
+		proxyClients: make(map[string]*http.Client),
+		s3Clients:    make(map[s3ClientKey]*minio.Client),
+	}
+}
+
+func (c *Cache) getMediaHTTPClient(proxyURL string) *http.Client {
+	proxyURL = strings.TrimSpace(proxyURL)
+	if proxyURL == "" {
+		if c.httpClient != nil {
+			return c.httpClient
+		}
+	}
+	c.clientMu.RLock()
+	if c.proxyClients != nil {
+		if client, ok := c.proxyClients[proxyURL]; ok {
+			c.clientMu.RUnlock()
+			return client
+		}
+	}
+	c.clientMu.RUnlock()
+
+	c.clientMu.Lock()
+	defer c.clientMu.Unlock()
+	if c.proxyClients == nil {
+		c.proxyClients = make(map[string]*http.Client)
+	}
+	if client, ok := c.proxyClients[proxyURL]; ok {
+		return client
+	}
+	client := newHTTPClient(c.cfg, proxyURL)
+	c.proxyClients[proxyURL] = client
+	return client
+}
+
+func (c *Cache) CloseIdleConnections() {
+	if c == nil {
+		return
+	}
+	if c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
+	c.clientMu.RLock()
+	for _, client := range c.proxyClients {
+		if client != nil {
+			client.CloseIdleConnections()
+		}
+	}
+	c.clientMu.RUnlock()
 }
 
 func (c *Cache) CacheURL(ctx context.Context, sourceURL string) (domain.MediaRef, error) {
@@ -48,9 +120,35 @@ func (c *Cache) CacheURL(ctx context.Context, sourceURL string) (domain.MediaRef
 	if err != nil || cacheCfg == nil || !cacheCfg.Enabled {
 		return ref, err
 	}
+	sfKey := sourceURL + "|" + cacheCfg.StorageMode + "|" + cacheCfg.S3Endpoint + "|" + cacheCfg.S3Bucket + "|" + cacheCfg.S3Prefix + "|" + cacheCfg.BaseURL
+	ch := c.sf.DoChan(sfKey, func() (any, error) {
+		opTimeout := c.cfg.UpstreamTimeout
+		if opTimeout <= 0 {
+			opTimeout = 2 * time.Minute
+		}
+		opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
+		defer cancel()
+		return c.cacheURLDirect(opCtx, cacheCfg, sourceURL)
+	})
+	select {
+	case <-ctx.Done():
+		return ref, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return ref, res.Err
+		}
+		return res.Val.(domain.MediaRef), nil
+	}
+}
+
+func (c *Cache) cacheURLDirect(ctx context.Context, cacheCfg *domain.CacheConfig, sourceURL string) (domain.MediaRef, error) {
+	ref := domain.MediaRef{OriginalURL: sourceURL, URL: sourceURL}
 	client := c.httpClient
 	if proxyCfg, err := c.store.GetProxyConfig(ctx); err == nil && proxyCfg != nil && proxyCfg.MediaProxyEnabled && strings.TrimSpace(proxyCfg.MediaProxyURL) != "" {
-		client = newHTTPClient(c.cfg, proxyCfg.MediaProxyURL)
+		client = c.getMediaHTTPClient(proxyCfg.MediaProxyURL)
+	}
+	if client == nil {
+		client = c.getMediaHTTPClient("")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
@@ -114,6 +212,65 @@ func (c *Cache) CacheURL(ctx context.Context, sourceURL string) (domain.MediaRef
 		if err := closeTemp(); err != nil {
 			return ref, err
 		}
+		return c.saveLocal(cacheCfg, name, tmpPath, ref)
+	}
+}
+
+// CacheBytes persists in-memory media bytes (such as decoded Base64 stem M4A files)
+// into local cache or configured S3/R2 storage and returns a MediaRef with playable URL.
+func (c *Cache) CacheBytes(ctx context.Context, keyHint, ext, contentType string, data []byte) (domain.MediaRef, error) {
+	ref := domain.MediaRef{
+		ContentType: contentType,
+		Size:        int64(len(data)),
+	}
+	if len(data) == 0 {
+		return ref, fmt.Errorf("empty media payload")
+	}
+	if int64(len(data)) > maxCacheBytes {
+		return ref, fmt.Errorf("media exceeds cache size limit: %d bytes", maxCacheBytes)
+	}
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+		ref.ContentType = contentType
+	}
+	if ext == "" {
+		ext = extensionFromURL(keyHint, contentType)
+	}
+	if !strings.HasPrefix(ext, ".") {
+		ext = "." + ext
+	}
+	var cacheCfg *domain.CacheConfig
+	if c.store != nil {
+		cacheCfg, _ = c.store.GetCacheConfig(ctx)
+	}
+	if cacheCfg == nil {
+		cacheCfg = &domain.CacheConfig{
+			Enabled:     true,
+			StorageMode: "local",
+			BaseURL:     c.cfg.CacheBaseURL,
+		}
+	}
+	sum := sha256.Sum256(append([]byte(keyHint+":"), data...))
+	name := hex.EncodeToString(sum[:]) + ext
+	switch strings.ToLower(strings.TrimSpace(cacheCfg.StorageMode)) {
+	case "s3", "r2":
+		return c.uploadS3(ctx, cacheCfg, name, contentType, bytes.NewReader(data), int64(len(data)), ref)
+	default:
+		tmp, err := c.createTempFile()
+		if err != nil {
+			return ref, err
+		}
+		tmpPath := tmp.Name()
+		if _, err := tmp.Write(data); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			return ref, err
+		}
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpPath)
+			return ref, err
+		}
+		defer os.Remove(tmpPath)
 		return c.saveLocal(cacheCfg, name, tmpPath, ref)
 	}
 }
@@ -288,16 +445,45 @@ func (c *Cache) s3Client(ctx context.Context, cacheCfg *domain.CacheConfig) (*mi
 	if err != nil {
 		return nil, "", err
 	}
+	proxyURL := c.effectiveS3ProxyURL(ctx)
+	key := s3ClientKey{
+		endpointHost:   endpointHost,
+		region:         cacheCfg.S3Region,
+		accessKey:      cacheCfg.S3AccessKey,
+		secretKey:      cacheCfg.S3SecretKey,
+		proxyURL:       proxyURL,
+		secure:         secure,
+		forcePathStyle: cacheCfg.S3ForcePathStyle,
+	}
+
+	c.s3Mu.RLock()
+	if c.s3Clients != nil {
+		if existing, ok := c.s3Clients[key]; ok {
+			c.s3Mu.RUnlock()
+			return existing, bucket, nil
+		}
+	}
+	c.s3Mu.RUnlock()
+
+	c.s3Mu.Lock()
+	defer c.s3Mu.Unlock()
+	if c.s3Clients == nil {
+		c.s3Clients = make(map[s3ClientKey]*minio.Client)
+	}
+	if existing, ok := c.s3Clients[key]; ok {
+		return existing, bucket, nil
+	}
 	client, err := minio.New(endpointHost, &minio.Options{
 		Creds:        credentials.NewStaticV4(cacheCfg.S3AccessKey, cacheCfg.S3SecretKey, ""),
 		Secure:       secure,
 		Region:       cacheCfg.S3Region,
 		BucketLookup: bucketLookup(cacheCfg.S3ForcePathStyle),
-		Transport:    c.s3Transport(ctx),
+		Transport:    c.getMediaHTTPClient(proxyURL).Transport,
 	})
 	if err != nil {
 		return nil, "", err
 	}
+	c.s3Clients[key] = client
 	return client, bucket, nil
 }
 
@@ -316,7 +502,7 @@ func s3ObjectName(cacheCfg *domain.CacheConfig, name string) string {
 	return objectName + strings.TrimLeft(name, "/")
 }
 
-func (c *Cache) s3Transport(ctx context.Context) http.RoundTripper {
+func (c *Cache) effectiveS3ProxyURL(ctx context.Context) string {
 	proxyURL := strings.TrimSpace(c.cfg.DefaultProxyURL)
 	if c.store != nil {
 		if proxyCfg, err := c.store.GetProxyConfig(ctx); err == nil && proxyCfg != nil {
@@ -327,8 +513,11 @@ func (c *Cache) s3Transport(ctx context.Context) http.RoundTripper {
 			}
 		}
 	}
-	client := newHTTPClient(c.cfg, proxyURL)
-	return client.Transport
+	return proxyURL
+}
+
+func (c *Cache) s3Transport(ctx context.Context) http.RoundTripper {
+	return c.getMediaHTTPClient(c.effectiveS3ProxyURL(ctx)).Transport
 }
 
 func normalizeS3Endpoint(endpoint string, fallbackSecure bool) (string, bool, error) {
@@ -407,6 +596,16 @@ func firstNonEmpty(values ...string) string {
 func newHTTPClient(cfg config.Config, proxyURL string) *http.Client {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          256,
+		MaxIdleConnsPerHost:   128,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: cfg.TLSInsecureSkipVerify,
 		},

@@ -41,3 +41,44 @@ func TestResolveGenerationModelLyria35Aliases(t *testing.T) {
 		t.Fatalf("lyria-pro selected_model = %q, want Lyria 3 Pro", pro.SelectedModel)
 	}
 }
+
+func TestResolveGenerationModelLyria4Aliases(t *testing.T) {
+	tests := map[string]struct {
+		id       string
+		selected string
+		upstream string
+	}{
+		"lyria-4":          {id: "lyria-4", selected: "Lyria 4", upstream: "producer:standard"},
+		"lyria4":           {id: "lyria-4", selected: "Lyria 4", upstream: "producer:standard"},
+		"lyria-4.0":        {id: "lyria-4", selected: "Lyria 4", upstream: "producer:standard"},
+		"lyria-4-standard": {id: "lyria-4", selected: "Lyria 4", upstream: "producer:standard"},
+		"lyria-4-fast":     {id: "lyria-4-fast", selected: "Lyria 4", upstream: "producer:fast"},
+		"lyria4-fast":      {id: "lyria-4-fast", selected: "Lyria 4", upstream: "producer:fast"},
+	}
+	for input, want := range tests {
+		got, ok := ResolveGenerationModel(input)
+		if !ok {
+			t.Fatalf("ResolveGenerationModel(%q) = false, want true", input)
+		}
+		if got.ID != want.id || got.SelectedModel != want.selected || got.FlowMusicModelName != want.upstream {
+			t.Fatalf("ResolveGenerationModel(%q) = %+v, want %+v", input, got, want)
+		}
+	}
+}
+
+func TestTierMaxConcurrency(t *testing.T) {
+	tests := map[string]int{
+		"member":  16,
+		"Member":  16,
+		"plus":    12,
+		"starter": 8,
+		"free":    2,
+		"":        1,
+		"custom":  1,
+	}
+	for tier, want := range tests {
+		if got := TierMaxConcurrency(tier); got != want {
+			t.Fatalf("TierMaxConcurrency(%q) = %d, want %d", tier, got, want)
+		}
+	}
+}

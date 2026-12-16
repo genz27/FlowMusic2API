@@ -1,72 +1,502 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="h-full">
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FlowMusic2API 游客试用 - AI 音乐创作空间</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config={theme:{extend:{colors:{stone:{50:'#fafaf9',100:'#f5f5f4',200:'#e7e5e4',300:'#d6d3d1',400:'#a8a29e',500:'#78716c',600:'#57534e',700:'#44403c',800:'#292524',900:'#1c1917'}}}}}</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F3F5F8">
+<title>FlowMusic2API 游客创作空间</title>
 <style>
-*{box-sizing:border-box}body{font-family:Inter,"Microsoft YaHei",system-ui,sans-serif}::selection{background:#e7e5e4;color:#1c1917}::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-thumb{background:#d6d3d1;border-radius:999px}details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}.range{appearance:none;height:6px;border-radius:999px;background:#e7e5e4;outline:none}.range::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:999px;background:#1c1917;border:2px solid #fff;box-shadow:0 2px 8px #1c191733}.model.active{background:#1c1917;color:white;border-color:#1c1917;box-shadow:0 10px 25px #1c19171f;transform:translateY(-1px)}.model.active .desc{color:#d6d3d1}.chip.on{color:white;border-color:transparent;transform:scale(1.04)}@keyframes bar{0%,100%{height:4px;opacity:.5}50%{height:18px;opacity:1}}.bar{display:inline-block;width:2px;border-radius:999px;background:currentColor;animation:bar 1s ease-in-out infinite}.bar:nth-child(2){animation-delay:.15s}.bar:nth-child(3){animation-delay:.3s}@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}.fade{animation:fade .25s ease-out both}.line1{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1}
-header,main,footer{position:relative;z-index:1}.sound-bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:radial-gradient(circle at 12% 16%,rgba(99,102,241,.18),transparent 28%),radial-gradient(circle at 84% 20%,rgba(236,72,153,.14),transparent 26%),radial-gradient(circle at 50% 88%,rgba(16,185,129,.13),transparent 32%)}.sound-bg:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(68,64,60,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(68,64,60,.055) 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(to bottom,transparent,black 18%,black 82%,transparent);animation:bg-drift 18s linear infinite}.sound-bg:after{content:"";position:absolute;inset:8% -18%;background:conic-gradient(from 120deg,rgba(99,102,241,.18),rgba(236,72,153,.16),rgba(16,185,129,.16),rgba(245,158,11,.12),rgba(99,102,241,.18));filter:blur(68px);opacity:.3;animation:bg-halo 12s ease-in-out infinite}.sound-bg i{position:absolute;bottom:-12vh;left:var(--x);width:clamp(10px,1.15vw,22px);height:var(--h);border-radius:999px 999px 0 0;background:linear-gradient(to top,rgba(28,25,23,.1),var(--c));box-shadow:0 0 24px color-mix(in srgb,var(--c),transparent 50%);opacity:.16;transform-origin:bottom;animation:bg-beat var(--t) ease-in-out infinite;animation-delay:var(--d)}body.sound-on .sound-bg i{opacity:.34;animation-duration:1.28s}body.sound-on .sound-bg:after{opacity:.52;animation-duration:5s}@keyframes bg-beat{0%,100%{transform:scaleY(.18) translateY(8vh);filter:blur(1px)}35%{transform:scaleY(.95) translateY(-2vh);filter:blur(0)}62%{transform:scaleY(.45) translateY(1vh);filter:blur(.5px)}}@keyframes bg-drift{from{background-position:0 0,0 0}to{background-position:44px 44px,44px 44px}}@keyframes bg-halo{0%,100%{transform:rotate(0deg) scale(1);opacity:.24}50%{transform:rotate(8deg) scale(1.06);opacity:.38}}@media (prefers-reduced-motion:reduce){.sound-bg:before,.sound-bg:after,.sound-bg i{animation:none}}
+:root{
+  --canvas:#F3F5F8;
+  --surface:#FFFFFF;
+  --surface-2:#F8FAFC;
+  --surface-hover:#F1F5F9;
+  --line:#E2E8F0;
+  --line-strong:#CBD5E1;
+  --ink:#0F172A;
+  --ink-2:#475569;
+  --ink-3:#64748B;
+  --brand:#0F766E;
+  --brand-hover:#115E59;
+  --brand-soft:#F0FDFA;
+  --brand-bd:#99F6E4;
+  --brand-ring:rgba(15,118,110,.16);
+  --ok:#15803D;
+  --ok-bg:#F0FDF4;
+  --ok-bd:#BBF7D0;
+  --warn:#B45309;
+  --warn-bg:#FFFBEB;
+  --warn-bd:#FDE68A;
+  --err:#BE123C;
+  --err-bg:#FFF1F2;
+  --err-bd:#FECDD3;
+  --r-lg:12px;
+  --r-md:8px;
+  --r-sm:6px;
+  --sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;background:var(--canvas);color:var(--ink);font-family:var(--sans);font-size:13.5px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font-family:inherit;font-size:inherit;color:var(--ink)}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+svg.ic{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.topbar{
+  position:sticky;top:0;z-index:30;height:56px;
+  background:rgba(255,255,255,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.topbar-in{max-width:1180px;height:100%;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:14.5px;letter-spacing:-.01em}
+.brand-mark{width:28px;height:28px;border-radius:7px;background:var(--brand);color:#fff;display:inline-flex;align-items:center;justify-content:center}
+.brand-sub{font-size:11.5px;color:var(--ink-3);font-weight:400}
+.top-rhs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:99px;
+  border:1px solid var(--brand-bd);background:var(--brand-soft);color:var(--brand);
+  font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;
+}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 13px;
+  border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);
+  cursor:pointer;font-size:12.5px;font-weight:500;transition:background-color .14s,border-color .14s;
+}
+.btn:hover{background:var(--surface-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.btn-primary:hover{background:var(--brand-hover);border-color:var(--brand-hover)}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 20px 36px;display:grid;grid-template-columns:1.02fr 1.18fr;gap:16px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.03);margin-bottom:14px}
+.card-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-head h2{margin:0;font-size:14px;font-weight:600}
+.card-body{padding:16px}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:500;border:1px solid var(--line);background:var(--surface-2);color:var(--ink-2)}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok)}
+.tag.busy{background:var(--brand-soft);border-color:var(--brand-bd);color:var(--brand)}
+.tag.warn{background:var(--warn-bg);border-color:var(--warn-bd);color:var(--warn)}
+.tag.err{background:var(--err-bg);border-color:var(--err-bd);color:var(--err)}
+.fld{margin-bottom:14px}
+.fld label{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px}
+.fld textarea{
+  width:100%;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--r-md);
+  background:var(--surface);outline:none;font-size:13px;line-height:1.55;resize:vertical;
+  transition:border-color .15s,box-shadow .15s;
+}
+.fld textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
+.model-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.model-btn{
+  border:1px solid var(--line);background:var(--surface-2);border-radius:var(--r-md);
+  padding:10px 11px;text-align:left;cursor:pointer;transition:border-color .14s,background-color .14s;
+}
+.model-btn:hover{background:var(--surface-hover);border-color:var(--line-strong)}
+.model-btn.active{background:var(--brand-soft);border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.model-id{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--ink)}
+.model-btn.active .model-id{color:var(--brand)}
+.model-desc{font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.35}
+.preset-list{display:flex;flex-wrap:wrap;gap:6px}
+.preset-chip{
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink-2);
+  padding:4px 9px;border-radius:99px;font-size:12px;cursor:pointer;transition:all .12s;
+}
+.preset-chip:hover{background:var(--brand-soft);border-color:var(--brand-bd);color:var(--brand)}
+.viz-box{position:relative;height:132px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.viz-box canvas{width:100%;height:100%;display:block}
+.viz-overlay{
+  position:absolute;inset:0;background:rgba(248,250,252,.92);backdrop-filter:blur(4px);
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;text-align:center;
+}
+.viz-overlay.show{display:flex}
+.prog{width:220px;height:5px;border-radius:99px;background:var(--line);overflow:hidden}
+.prog>div{height:100%;background:var(--brand);transition:width .25s}
+.track-row{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.cover{width:68px;height:68px;border-radius:10px;border:1px solid var(--line);object-fit:cover;background:var(--surface-2);flex-shrink:0}
+.track-title{margin:0;font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-sub{margin:3px 0 0;font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.range{width:100%;accent-color:var(--brand);cursor:pointer}
+.time-row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-top:2px}
+.player-ctrl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.play-btn{
+  width:40px;height:40px;border-radius:99px;border:0;background:var(--brand);color:#fff;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;
+}
+.play-btn:hover{background:var(--brand-hover)}
+.play-btn:disabled{opacity:.4;cursor:not-allowed}
+.hist-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hist-item{
+  display:flex;align-items:center;gap:10px;padding:10px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:var(--surface);cursor:pointer;text-align:left;
+}
+.hist-item:hover{background:var(--surface-2)}
+.hist-item.active{border-color:var(--brand);background:var(--brand-soft)}
+.hist-item img{width:40px;height:40px;border-radius:7px;object-fit:cover;flex-shrink:0}
+.log-term{
+  background:#1C1C1E;color:#E5E5EA;border-radius:var(--r-md);padding:11px 13px;
+  font-family:var(--mono);font-size:11.5px;line-height:1.6;max-height:180px;overflow:auto;white-space:pre-wrap;
+}
+.hidden{display:none!important}
+@media (max-width:900px){
+  .wrap,.hist-grid,.model-grid{grid-template-columns:1fr}
+}
 </style>
 </head>
-<body class="min-h-screen bg-[#fafaf9] text-stone-900 antialiased">
+<body>
 <audio id="player" preload="metadata" class="hidden"></audio>
-<div class="sound-bg" aria-hidden="true"><i style="--x:3.0%;--h:32vh;--d:0.0s;--t:3.2s;--c:#6366f1"></i><i style="--x:7.09%;--h:46vh;--d:-0.37s;--t:3.62s;--c:#8b5cf6"></i><i style="--x:11.17%;--h:24vh;--d:-0.74s;--t:4.04s;--c:#ec4899"></i><i style="--x:15.26%;--h:58vh;--d:-1.11s;--t:4.46s;--c:#f59e0b"></i><i style="--x:19.35%;--h:38vh;--d:-1.48s;--t:4.88s;--c:#10b981"></i><i style="--x:23.43%;--h:72vh;--d:-1.85s;--t:5.3s;--c:#06b6d4"></i><i style="--x:27.52%;--h:28vh;--d:-2.22s;--t:3.2s;--c:#6366f1"></i><i style="--x:31.61%;--h:64vh;--d:-2.59s;--t:3.62s;--c:#8b5cf6"></i><i style="--x:35.7%;--h:42vh;--d:0.0s;--t:4.04s;--c:#ec4899"></i><i style="--x:39.78%;--h:80vh;--d:-0.37s;--t:4.46s;--c:#f59e0b"></i><i style="--x:43.87%;--h:35vh;--d:-0.74s;--t:4.88s;--c:#10b981"></i><i style="--x:47.96%;--h:68vh;--d:-1.11s;--t:5.3s;--c:#06b6d4"></i><i style="--x:52.04%;--h:48vh;--d:-1.48s;--t:3.2s;--c:#6366f1"></i><i style="--x:56.13%;--h:26vh;--d:-1.85s;--t:3.62s;--c:#8b5cf6"></i><i style="--x:60.22%;--h:76vh;--d:-2.22s;--t:4.04s;--c:#ec4899"></i><i style="--x:64.3%;--h:40vh;--d:-2.59s;--t:4.46s;--c:#f59e0b"></i><i style="--x:68.39%;--h:60vh;--d:0.0s;--t:4.88s;--c:#10b981"></i><i style="--x:72.48%;--h:31vh;--d:-0.37s;--t:5.3s;--c:#06b6d4"></i><i style="--x:76.57%;--h:70vh;--d:-0.74s;--t:3.2s;--c:#6366f1"></i><i style="--x:80.65%;--h:44vh;--d:-1.11s;--t:3.62s;--c:#8b5cf6"></i><i style="--x:84.74%;--h:82vh;--d:-1.48s;--t:4.04s;--c:#ec4899"></i><i style="--x:88.83%;--h:36vh;--d:-1.85s;--t:4.46s;--c:#f59e0b"></i><i style="--x:92.91%;--h:56vh;--d:-2.22s;--t:4.88s;--c:#10b981"></i><i style="--x:97.0%;--h:29vh;--d:-2.59s;--t:5.3s;--c:#06b6d4"></i></div>
-<header class="sticky top-0 z-40 border-b border-stone-200/80 bg-[#fafaf9]/90 backdrop-blur-md">
-  <div class="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-6">
-    <div class="flex items-center gap-3"><div class="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-900 text-white">✦</div><div><div class="flex items-center gap-2"><b>FlowMusic2API</b><span class="rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-600">Studio Edition</span></div><p class="hidden text-[10px] text-stone-400 sm:block">游客 AI 音乐生成体验页</p></div></div>
-    <div class="flex items-center gap-3 text-xs text-stone-500"><div id="usageBar" class="hidden items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1.5 shadow-sm"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span><span>个人剩余 <b id="remainingDisplay">-</b> 次</span><span id="globalUsageText" class="hidden">/ 全局剩余 <b id="globalRemainingDisplay">-</b> 次</span></div><a href="/login" class="rounded-lg border border-stone-200 bg-white px-3 py-2 font-medium shadow-sm hover:text-stone-900">管理员登录</a></div>
-  </div>
-</header>
-<main class="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-5 py-8 sm:px-6 lg:grid-cols-12 lg:items-start">
-  <section class="space-y-6 lg:col-span-5">
-    <div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-[0_2px_14px_rgba(41,37,36,.045)]">
-      <div class="mb-5 flex items-center justify-between"><h1 class="text-sm font-semibold">🎚️ 生成台参数配置</h1><span id="statusText" class="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] text-stone-500">准备就绪</span></div>
-      <div class="space-y-5">
-        <div><label class="mb-2 block text-[11px] font-medium uppercase tracking-widest text-stone-400">AI 作曲内核</label><div id="modelGrid" class="grid grid-cols-2 gap-2"></div></div>
-        <div><label class="mb-2 block text-[11px] font-medium uppercase tracking-widest text-stone-400">预设和声模板</label><div id="presetTags" class="flex flex-wrap gap-1.5"></div></div>
-        <div><div class="mb-2 flex justify-between"><label class="text-[11px] font-medium uppercase tracking-widest text-stone-400">乐章想象力与风格描述</label><button id="clearPrompt" class="text-[10px] text-stone-500 underline">清空</button></div><textarea id="promptInput" rows="5" class="w-full resize-y rounded-xl border border-stone-200 bg-[#fafaf9] p-3 font-mono text-xs leading-relaxed text-stone-800 focus:outline-none focus:ring-1 focus:ring-stone-400">一首中文可爱猫猫电子流行歌曲，女声，轻快，副歌抓耳，歌词围绕夜晚的猫咪派对</textarea></div>
-        <input id="genreSelect" type="hidden" value="pop"><input id="durationInput" type="hidden" value="60"><span id="durationValue" class="hidden">60</span>
-        <button id="generateBtn" class="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-xs font-medium text-white shadow-sm hover:bg-stone-800 disabled:bg-stone-300">✦ 生成音乐</button>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="brand-mark"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+      <div>
+        <div>FlowMusic2API <span class="brand-sub">游客创作空间</span></div>
       </div>
     </div>
-    <div class="flex gap-3 rounded-xl border border-stone-200 bg-[#f5f4f0] p-4 text-xs text-stone-600"><span class="text-lg">?</span><div><b class="text-stone-800">游客体验说明</b><p class="mt-1 leading-relaxed">无需 API Key。提交后会调用服务器账号池生成真实音乐；结果支持音频、封面、视频与歌词展示。</p></div></div>
-  </section>
-  <section class="space-y-6 lg:col-span-7">
-    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_18px_60px_rgba(41,37,36,.08)]">
-      <div class="flex items-center justify-between border-b border-stone-100 bg-[#fafaf9] px-6 py-4"><div class="flex items-center gap-2"><span id="liveDot" class="h-2 w-2 rounded-full bg-stone-800"></span><span class="text-xs font-semibold uppercase tracking-wide">物理频谱合成仪</span></div><div class="flex gap-1.5"><span id="c1" class="chip rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[9px] font-bold text-stone-400">Drum</span><span id="c2" class="chip rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[9px] font-bold text-stone-400">Bass</span><span id="c3" class="chip rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[9px] font-bold text-stone-400">Chord</span><span id="c4" class="chip rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[9px] font-bold text-stone-400">Melody</span></div></div>
-      <div class="relative h-40 border-b border-stone-100 bg-[#fafaf9]"><canvas id="viz" class="h-full w-full" width="900" height="180"></canvas><div id="loading" class="absolute inset-0 hidden flex-col items-center justify-center bg-[#fafaf9]/95 text-center backdrop-blur-sm"><div class="mb-3 text-2xl animate-spin">✦</div><p id="stepText" class="mb-2 animate-pulse text-xs font-medium">分析提示词语义并建立和弦框架...</p><div class="h-1 w-52 overflow-hidden rounded-full bg-stone-200"><div id="stepBar" class="h-full rounded-full bg-stone-900 transition-all" style="width:25%"></div></div></div></div>
-      <div class="space-y-6 p-6"><div class="flex items-center gap-5"><div class="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-stone-200 bg-stone-100"><img id="cover" class="h-full w-full object-cover" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80"><div class="absolute inset-0 flex items-center justify-center bg-black/10 text-white/80">◎</div></div><div class="min-w-0 flex-1"><h2 id="trackTitle" class="truncate text-sm font-semibold">等待你的第一首作品</h2><p id="trackPrompt" class="line1 text-xs text-stone-500">输入提示词后，FlowMusic 会生成可播放音频与歌词。</p><div id="trackTags" class="mt-2 flex flex-wrap gap-1.5"><span class="rounded-md border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[9px] text-stone-600">studio</span><span class="rounded-md border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[9px] text-stone-600">ready</span></div></div></div><div><input id="progress" type="range" min="0" max="1" step="0.001" value="0" class="range w-full"><div class="mt-1 flex justify-between font-mono text-[10px] text-stone-400"><span id="curTime">0:00</span><span id="durTime">0:00</span></div></div><div class="flex items-center justify-between"><div class="flex items-center gap-3"><button id="playBtn" disabled class="flex h-12 w-12 items-center justify-center rounded-full bg-stone-900 text-white shadow-md disabled:bg-stone-300">▶</button><div><p id="playState" class="text-xs font-semibold">和声加载就绪</p><p id="playHint" class="text-[10px] text-stone-400">生成后点击开始播放</p></div></div><div class="flex items-center gap-2"><button id="muteBtn" class="text-stone-500">🔊</button><input id="volume" type="range" min="0" max="1" step=".05" value=".8" class="range w-24"></div></div></div>
+    <div class="top-rhs">
+      <div id="usageBar" class="pill hidden">
+        <span>个人剩余 <b id="remainingDisplay">-</b></span>
+        <span id="globalUsageText" class="hidden">· 全局剩余 <b id="globalRemainingDisplay">-</b></span>
+      </div>
+      <a class="btn" href="/test">完整工作台</a>
+      <a class="btn" href="/login">管理员登录</a>
     </div>
-    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_2px_14px_rgba(41,37,36,.045)]"><button id="lyricsToggle" class="flex w-full justify-between px-6 py-4 text-left text-xs font-semibold hover:bg-[#fafaf9]">📖 词曲编排与结构展示 <span id="lyricsToggleText" class="font-normal text-stone-400">隐藏</span></button><div id="lyricsPanel" class="border-t border-stone-100 px-6 pb-6 pt-3"><textarea id="lyricsText" rows="8" class="w-full resize-y rounded-xl border border-stone-200 bg-[#fafaf9] p-4 font-mono text-xs leading-relaxed"></textarea></div></div>
-    <div class="space-y-3"><h3 class="text-xs font-semibold uppercase tracking-wide text-stone-400">创作历史库</h3><div id="history" class="grid grid-cols-1 gap-3 sm:grid-cols-2"><div class="col-span-full rounded-xl border border-dashed border-stone-200 bg-white p-8 text-center text-xs text-stone-400">暂无生成历史。完成一次生成后，作品会出现在这里。</div></div></div>
-    <div id="rawPanel" class="hidden rounded-2xl border border-stone-200 bg-white p-5"><h3 class="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-400">原始响应</h3><pre id="raw" class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-stone-200 bg-[#fafaf9] p-4 text-xs text-stone-600"></pre></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section>
+    <div class="card">
+      <div class="card-head">
+        <h2>生成台参数配置</h2>
+        <span id="statusText" class="tag">准备就绪</span>
+      </div>
+      <div class="card-body">
+        <div class="fld">
+          <label>AI 作曲模型</label>
+          <div id="modelGrid" class="model-grid"></div>
+        </div>
+        <div class="fld">
+          <label>快捷风格灵感</label>
+          <div id="presetTags" class="preset-list"></div>
+        </div>
+        <div class="fld">
+          <label><span>音乐描述与歌词思路</span><button id="clearPrompt" type="button" style="border:0;background:none;color:var(--brand);cursor:pointer;font-size:12px">清空</button></label>
+          <textarea id="promptInput" rows="5">一首中文可爱猫猫电子流行歌曲，女声，轻快，副歌抓耳，歌词围绕夜晚的猫咪派对</textarea>
+        </div>
+        <button id="generateBtn" class="btn btn-primary" style="width:100%;height:38px">生成音乐</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body" style="font-size:12.5px;color:var(--ink-2)">
+        <b style="color:var(--ink)">使用说明</b>：无需填写 API Key，提交后直接调用服务端账号池生成真实音乐（支持 Lyria 4 与 Lyria 3.5），自动返回音频、封面与歌词。
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <div class="card-head">
+        <h2>实时试听与频谱</h2>
+        <span id="trackMeta" style="font-family:var(--mono);font-size:11.5px;color:var(--ink-3)">ready</span>
+      </div>
+      <div class="viz-box">
+        <canvas id="viz" width="840" height="160"></canvas>
+        <div id="loading" class="viz-overlay">
+          <div id="stepText" style="font-size:12.5px;font-weight:600;color:var(--ink)">正在连接上游生成音乐...</div>
+          <div class="prog"><div id="stepBar" style="width:20%"></div></div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="track-row">
+          <img id="cover" class="cover" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&auto=format&fit=crop&q=80" alt="cover">
+          <div style="min-width:0;flex:1">
+            <h3 id="trackTitle" class="track-title">等待你的第一首作品</h3>
+            <p id="trackPrompt" class="track-sub">输入风格描述点击生成，FlowMusic 将输出完整音频与歌词。</p>
+          </div>
+        </div>
+        <input id="progress" type="range" min="0" max="1" step="0.001" value="0" class="range">
+        <div class="time-row"><span id="curTime">0:00</span><span id="durTime">0:00</span></div>
+        <div class="player-ctrl">
+          <div style="display:flex;align-items:center;gap:10px">
+            <button id="playBtn" class="play-btn" disabled>▶</button>
+            <div>
+              <div id="playState" style="font-size:12.5px;font-weight:600">播放器就绪</div>
+              <div id="playHint" style="font-size:11.5px;color:var(--ink-3)">生成完成后点击播放</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <a id="dlLink" class="btn hidden" target="_blank" download style="height:28px;font-size:12px">下载音频</a>
+            <input id="volume" type="range" min="0" max="1" step="0.05" value="0.85" class="range" style="width:88px">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>歌词与编排</h2>
+      </div>
+      <div class="card-body">
+        <textarea id="lyricsText" rows="6" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-family:var(--mono);font-size:12px;line-height:1.55;resize:vertical" placeholder="生成完成后这里会展示歌词与结构..."></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>本次创作历史</h2>
+      </div>
+      <div class="card-body">
+        <div id="history" class="hist-grid"><div style="grid-column:1/-1;text-align:center;color:var(--ink-3);padding:18px;font-size:12.5px">暂无生成历史</div></div>
+      </div>
+    </div>
+
+    <div id="rawPanel" class="card hidden">
+      <div class="card-head"><h2>响应详情</h2></div>
+      <div class="card-body"><div id="raw" class="log-term"></div></div>
+    </div>
   </section>
 </main>
-<footer class="mt-8 border-t border-stone-200 bg-white py-6 text-center text-xs text-stone-400"><div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 sm:flex-row"><p>2026 AI 音乐生成实验室. All Rights Reserved.</p><a class="hover:text-stone-700" href="https://github.com/genz27/FlowMusic2API" target="_blank">GitHub →</a></div></footer>
+
 <script>
-const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const norm=u=>{u=String(u||'').trim();return u.startsWith('/tmp/')?location.origin+u:u},isA=u=>/\.(mp3|wav|m4a|aac|ogg|flac)(\?|$)/i.test(u)||String(u).startsWith('data:audio/');
-const tags=['可爱猫咪','都市流光','深夜爵士','赛博朋克深澜','午后温暖咖啡','治愈系Lofi','史诗交响乐章','轻盈和风','极简钢琴','夏日海滩椰风'];
-const imgs={pop:'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80',lofi:'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=800&auto=format&fit=crop&q=80',synthwave:'https://images.unsplash.com/photo-1515260268569-9271009adfdb?w=800&auto=format&fit=crop&q=80',citypop:'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800&auto=format&fit=crop&q=80',orchestral:'https://images.unsplash.com/photo-1465847899084-d164df4dedc6?w=800&auto=format&fit=crop&q=80',jazz:'https://images.unsplash.com/photo-1511192336575-5a79af67a629?w=800&auto=format&fit=crop&q=80'};
-let model='lyria-pro',tracks=[],cur=null,busy=false,stepTimer=null,muted=false,guestDisabled=false,lastPulseAt=0;
-function status(t,k='idle'){let m={idle:'border-stone-200 bg-stone-100 text-stone-500',busy:'border-blue-200 bg-blue-50 text-blue-600 animate-pulse',ok:'border-emerald-200 bg-emerald-50 text-emerald-700',warn:'border-amber-200 bg-amber-50 text-amber-700',err:'border-red-200 bg-red-50 text-red-700'};$('statusText').textContent=t;$('statusText').className='rounded-full border px-2.5 py-0.5 text-[11px] '+m[k]}
-function renderModels(ms){let hidden=new Set(['flowmusic-producer-standard','flowmusic-standard','flowmusic']);ms=Array.isArray(ms)&&ms.length?ms:[{id:'lyria',description:'Lyria 3.5 旗舰模型'},{id:'lyria-fast',description:'Lyria 3.5 快速'},{id:'lyria-pro',description:'Lyria 3 Pro 旧版'},{id:'lyria-pro-fast',description:'Lyria 3 Pro 快速'}];ms=ms.filter(x=>x&&!x.is_alias&&!hidden.has(String(x.id||'').toLowerCase()));if(!ms.some(x=>x.id===model)&&ms[0])model=ms[0].id;$('modelGrid').innerHTML=ms.map(x=>`<button class="model ${x.id===model?'active':''} min-h-[72px] rounded-xl border border-stone-200 bg-[#fafaf9] p-3 text-left text-stone-700 transition-all" data-model="${esc(x.id)}"><p class="text-xs font-semibold">${esc(x.id)}</p><p class="desc mt-1.5 text-[10px] text-stone-400">${esc(x.description||'AI 音乐生成')}</p></button>`).join('');document.querySelectorAll('.model').forEach(b=>b.onclick=()=>{model=b.dataset.model;document.querySelectorAll('.model').forEach(x=>x.classList.toggle('active',x.dataset.model===model))})}
-function genreOf(s){s=String(s||'').toLowerCase();let g='pop';if(/lofi|lo-fi|咖啡|治愈/.test(s))g='lofi';else if(/赛博|霓虹|电子|cyber|synth/.test(s))g='synthwave';else if(/都市|city|东京|雨/.test(s))g='citypop';else if(/交响|史诗|orchestral|epic/.test(s))g='orchestral';else if(/爵士|jazz|微醺/.test(s))g='jazz';$('genreSelect').value=g;return g}
-function titleOf(p,g,i){p=String(p).toLowerCase();if(/猫|cat/.test(p))return'猫咪慵懒日常';return {citypop:'雨夜散策',synthwave:'神经网络深海',lofi:'落日和煦',orchestral:'光芒战歌',jazz:'微醺午夜',pop:`AI 音乐作品 ${i}`}[g]}
-function parse(md){let a=[],c=null,ls=String(md||'').split(/\r?\n/);for(let i=0;i<ls.length;i++){let l=ls[i];if(l.startsWith('### ')){c={title:l.slice(4).trim(),lyrics:''};a.push(c);continue}if(!c)continue;let m=l.match(/^- (Audio|WAV|Image|Video|Duration|Sound Prompt):\s*(.*)$/i);if(m){let k=m[1].toLowerCase(),v=m[2].trim();if(k==='audio')c.audio=norm(v);if(k==='wav')c.wav=norm(v);if(k==='image')c.image=norm(v);if(k==='video')c.video=norm(v);if(k==='duration')c.duration=v;if(k==='sound prompt')c.soundPrompt=v}if(l.trim()==='- Lyrics:'){while(i+1<ls.length&&!ls[i+1].trim())i++;if(ls[i+1]&&ls[i+1].startsWith('```')){i+=2;let r=[];while(i<ls.length&&!ls[i].startsWith('```'))r.push(ls[i++]);c.lyrics=r.join('\n').trim()}}}return a}
-function setBusy(v){busy=v;$('generateBtn').disabled=v||guestDisabled;$('loading').classList.toggle('hidden',!v);$('loading').classList.toggle('flex',v);clearInterval(stepTimer);if(v){status('生成中','busy');let s=0,txt=['分析提示词语义并建立和弦框架...','诗性写作大模型正在编写韵律歌词...','等待上游流式创作与歌曲素材...','声谱结果整理完毕，载入播放控制台...'];stepTimer=setInterval(()=>{s=(s+1)%4;$('stepText').textContent=txt[s];$('stepBar').style.width=(s+1)*25+'%';pulse(true)},1000)}}
-function pulse(force=false){let now=performance.now();if(!force&&now-lastPulseAt<220)return;lastPulseAt=now;['c1','c2','c3','c4'].forEach((id,i)=>{let e=$(id),cs=['bg-indigo-600','bg-emerald-600','bg-amber-600','bg-fuchsia-600'];e.classList.remove('on',...cs);if(Math.random()>.25||busy)e.classList.add('on',cs[i])});setTimeout(()=>['c1','c2','c3','c4'].forEach(id=>$(id).className=$(id).className.replace(/\bon\b|bg-\w+-600/g,'')),180)}
-function select(id){cur=tracks.find(x=>x.id===id)||tracks[0];if(!cur)return;let a=$('player');a.pause();if(cur.audio){a.src=cur.audio;a.load();$('playBtn').disabled=false}else{$('playBtn').disabled=true;a.removeAttribute('src')}$('cover').src=cur.image;$('trackTitle').textContent=cur.title;$('trackPrompt').textContent=cur.prompt;$('trackTags').innerHTML=[cur.genre,cur.model,...cur.tags].slice(0,5).map(x=>`<span class="rounded-md border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[9px] text-stone-600">${esc(x)}</span>`).join('');$('lyricsText').value=cur.lyrics||'';$('progress').value=0;$('curTime').textContent='0:00';$('durTime').textContent=cur.duration||'0:00';renderHistory()}
-function renderHistory(){if(!tracks.length){$('history').innerHTML='<div class="col-span-full rounded-xl border border-dashed border-stone-200 bg-white p-8 text-center text-xs text-stone-400">暂无生成历史。完成一次生成后，作品会出现在这里。</div>';return}$('history').innerHTML=tracks.map(t=>`<article onclick="select('${t.id}')" class="flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${cur&&cur.id===t.id?'border-stone-900 bg-stone-900 text-white':'border-stone-200 bg-white'}"><img src="${esc(t.image)}" class="h-11 w-11 rounded-lg object-cover"><div class="min-w-0 flex-1"><h4 class="truncate text-xs font-semibold">${esc(t.title)}</h4><p class="truncate text-[10px] opacity-60">${esc(t.createdAt)} · ${esc(t.duration||'--')}</p></div><span class="text-[10px] opacity-50">${t.audio?'可播放':'无音频'}</span></article>`).join('')}
-function result(md,prompt){let cs=parse(md),g=genreOf(prompt),now=new Date().toISOString().replace('T',' ').slice(0,16);$('raw').textContent=md||'无原始内容';if(!cs.length)cs=[{}];let ns=cs.map((c,i)=>({id:'t'+Date.now()+i,title:c.title||titleOf(prompt,g,i+1),prompt,model,duration:c.duration||'--',lyrics:c.lyrics||'',audio:c.audio||c.wav||'',image:c.image||imgs[g]||imgs.pop,createdAt:now,genre:g,tags:[g,model]}));tracks=[...ns,...tracks].slice(0,12);select(ns[0].id);status(ns[0].audio?'完成，可播放':'完成','ok')}
-async function loadConfig(){try{let r=await fetch('/api/guest/config'),d=await r.json();guestDisabled=!d.guest_trial_enabled;if(guestDisabled){status('未开启','warn');$('generateBtn').disabled=true;$('rawPanel').classList.remove('hidden');$('raw').textContent='游客试用页未开启，请联系管理员。';return}$('generateBtn').disabled=busy;renderModels(d.models);if(d.max_daily_guest_uses>0||d.guest_global_daily_limit>0){$('usageBar').classList.remove('hidden');$('usageBar').classList.add('flex');$('remainingDisplay').textContent=d.remaining_daily_uses??'-'}if(d.guest_global_daily_limit>0){$('globalUsageText').classList.remove('hidden');$('globalRemainingDisplay').textContent=d.remaining_global_daily_uses??'-'}}catch(e){status('配置错误','err')}}
-async function gen(){let base=$('promptInput').value.trim();if(!base)return alert('请输入提示词');let dur=+$('durationInput').value||30,prompt=base+'\n\n请尽量生成约 '+dur+' 秒的完整音乐片段，并返回音频、封面、歌词和 Sound Prompt。',content='';genreOf(base);setBusy(true);try{let r=await fetch('/api/guest/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages:[{role:'user',content:prompt}],stream:true})});if(!r.ok)throw Error('HTTP '+r.status+': '+await r.text());let rd=r.body.getReader(),dec=new TextDecoder(),buf='';while(true){let {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let lines=buf.split('\n');buf=lines.pop()||'';for(let line of lines){if(!line.startsWith('data: '))continue;let raw=line.slice(6).trim();if(!raw||raw==='[DONE]')continue;let d=JSON.parse(raw),delta=d.choices?.[0]?.delta||{};if(d.error)throw Error(d.error.message||'生成失败');if(delta.reasoning_content){$('stepText').textContent=String(delta.reasoning_content).slice(0,48);status(String(delta.reasoning_content).slice(0,18),'busy')}if(delta.content)content+=delta.content}}result(content,base)}catch(e){status('失败','err');$('rawPanel').classList.remove('hidden');$('raw').textContent=e.message}finally{setBusy(false);loadConfig()}}
-function fmt(s){s=isFinite(s)?s:0;return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}function bindPlayer(){let a=$('player');$('playBtn').onclick=()=>{if(a.paused){a.play().catch(e=>{if(e&&e.name==='AbortError')return;status('播放失败','err');$('playHint').textContent=e?.message||'浏览器拒绝播放'})}else a.pause()};a.onplay=()=>{$('playBtn').textContent='Ⅱ';$('playState').textContent='实时音频播放中...';$('playHint').textContent='浏览器原生音频播放';renderHistory()};a.onpause=()=>{$('playBtn').textContent='▶';$('playState').textContent='和声加载就绪';$('playHint').textContent=cur&&cur.audio?'点击开始播放':'生成后点击开始播放';renderHistory()};a.onerror=()=>{status('音频加载失败','err');$('playHint').textContent='音频链接不可访问或已过期'};a.onloadedmetadata=()=>{$('durTime').textContent=fmt(a.duration)};a.ontimeupdate=()=>{if(a.duration)$('progress').value=a.currentTime/a.duration;$('curTime').textContent=fmt(a.currentTime)};$('progress').oninput=e=>{if(a.duration)a.currentTime=e.target.value*a.duration};$('volume').oninput=e=>{a.volume=e.target.value;muted=false;a.muted=false;$('muteBtn').textContent='🔊'};$('muteBtn').onclick=()=>{muted=!muted;a.muted=muted;$('muteBtn').textContent=muted?'🔇':'🔊'}}
-function draw(){let c=$('viz'),x=c.getContext('2d'),a=$('player'),t=0;(function loop(){let w=c.width,h=c.height;x.fillStyle='#fafaf9';x.fillRect(0,0,w,h);x.strokeStyle='rgba(120,113,108,.07)';for(let i=0;i<w;i+=60){x.beginPath();x.moveTo(i,0);x.lineTo(i,h);x.stroke()}let act=busy||!a.paused;document.body.classList.toggle('sound-on',act);if(act){t+=.04;pulse();let g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'rgba(120,113,108,.35)');g.addColorStop(.5,'rgba(41,37,36,.92)');g.addColorStop(1,'rgba(120,113,108,.35)');x.beginPath();x.lineWidth=2.5;x.strokeStyle=g;for(let i=0;i<=w;i+=8){let y=h/2+Math.sin(i*.025+t*3)*22*Math.sin(t+i*.002)+Math.sin(i*.09+t)*6;i?x.lineTo(i,y):x.moveTo(i,y)}x.stroke()}else{x.beginPath();x.strokeStyle='rgba(168,162,158,.35)';x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke()}requestAnimationFrame(loop)})()}
-function init(){renderModels();$('presetTags').innerHTML=tags.map(t=>`<button class="rounded-full border border-stone-200 bg-[#fafaf9] px-2.5 py-1 text-xs text-stone-600 hover:bg-stone-100">+ ${t}</button>`).join('');[...$('presetTags').children].forEach(b=>b.onclick=()=>{$('promptInput').value='一首'+b.textContent.slice(2)+'风格的音乐作品，具有丰富空间感，旋律抓耳';genreOf($('promptInput').value)});$('durationInput').oninput=e=>$('durationValue').textContent=e.target.value;$('clearPrompt').onclick=()=>{$('promptInput').value='';$('promptInput').focus()};$('promptInput').oninput=e=>genreOf(e.target.value);$('generateBtn').onclick=gen;$('lyricsToggle').onclick=()=>{let h=$('lyricsPanel').classList.toggle('hidden');$('lyricsToggleText').textContent=h?'展开':'隐藏'};$('lyricsText').oninput=e=>{if(cur)cur.lyrics=e.target.value};bindPlayer();draw();loadConfig()}init();
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = (u) => { u = String(u || '').trim(); return u.startsWith('/tmp/') ? location.origin + u : u; };
+const presets = ['90年代城市流行', '深夜爵士微醺', '赛博朋克合成波', '午后治愈Lo-fi', '史诗交响乐章', '轻快日系和风', '可爱猫咪电音', '极简温暖钢琴'];
+let model = 'lyria-4', tracks = [], cur = null, busy = false, guestDisabled = false;
+
+function setStatus(text, cls = '') {
+  $('statusText').textContent = text;
+  $('statusText').className = 'tag' + (cls ? ' ' + cls : '');
+}
+
+function renderModels(ms) {
+  const hidden = new Set(['flowmusic-producer-standard', 'flowmusic-standard', 'flowmusic']);
+  const list = (Array.isArray(ms) && ms.length ? ms : [
+    { id: 'lyria-4', description: 'Lyria 4 最新旗舰模型（最高 5 分钟）' },
+    { id: 'lyria-4-fast', description: 'Lyria 4 快速编排模式' },
+    { id: 'lyria', description: 'Lyria 3.5 经典旗舰模型' },
+    { id: 'lyria-pro', description: 'Lyria 3 Pro 深度作曲' }
+  ]).filter((x) => x && !x.is_alias && !hidden.has(String(x.id || '').toLowerCase()));
+  if (!list.some((x) => x.id === model) && list[0]) model = list[0].id;
+  $('modelGrid').innerHTML = list.map((x) =>
+    `<button type="button" class="model-btn ${x.id === model ? 'active' : ''}" data-model="${esc(x.id)}"><div class="model-id">${esc(x.id)}</div><div class="model-desc">${esc(x.description || 'AI 音乐生成')}</div></button>`
+  ).join('');
+  document.querySelectorAll('.model-btn').forEach((b) => {
+    b.onclick = () => {
+      model = b.dataset.model;
+      document.querySelectorAll('.model-btn').forEach((x) => x.classList.toggle('active', x.dataset.model === model));
+    };
+  });
+}
+
+function parseMd(md) {
+  const out = [];
+  let curClip = null;
+  const lines = String(md || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith('### ')) { curClip = { title: l.slice(4).trim(), lyrics: '' }; out.push(curClip); continue; }
+    if (!curClip) continue;
+    const m = l.match(/^- (Audio|WAV|Image|Video|Duration|Sound Prompt):\s*(.*)$/i);
+    if (m) {
+      const k = m[1].toLowerCase(), v = m[2].trim();
+      if (k === 'audio') curClip.audio = norm(v);
+      if (k === 'wav') curClip.wav = norm(v);
+      if (k === 'image') curClip.image = norm(v);
+      if (k === 'duration') curClip.duration = v;
+    }
+    if (l.trim() === '- Lyrics:') {
+      while (i + 1 < lines.length && !lines[i + 1].trim()) i++;
+      if (lines[i + 1] && lines[i + 1].startsWith('```')) {
+        i += 2;
+        const r = [];
+        while (i < lines.length && !lines[i].startsWith('```')) r.push(lines[i++]);
+        curClip.lyrics = r.join('\n').trim();
+      }
+    }
+  }
+  return out;
+}
+
+function selectTrack(id) {
+  cur = tracks.find((x) => x.id === id) || tracks[0];
+  if (!cur) return;
+  const a = $('player');
+  a.pause();
+  if (cur.audio) {
+    a.src = cur.audio;
+    a.load();
+    $('playBtn').disabled = false;
+    $('dlLink').href = cur.audio;
+    $('dlLink').classList.remove('hidden');
+  } else {
+    $('playBtn').disabled = true;
+    $('dlLink').classList.add('hidden');
+  }
+  if (cur.image) $('cover').src = cur.image;
+  $('trackTitle').textContent = cur.title;
+  $('trackPrompt').textContent = cur.prompt;
+  $('trackMeta').textContent = cur.model + ' · ' + (cur.duration || '--');
+  $('lyricsText').value = cur.lyrics || '';
+  $('progress').value = 0;
+  $('curTime').textContent = '0:00';
+  $('durTime').textContent = cur.duration || '0:00';
+  renderHistory();
+}
+
+function renderHistory() {
+  if (!tracks.length) {
+    $('history').innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--ink-3);padding:18px;font-size:12.5px">暂无生成历史</div>';
+    return;
+  }
+  $('history').innerHTML = tracks.map((t) =>
+    `<button type="button" class="hist-item ${cur && cur.id === t.id ? 'active' : ''}" onclick="selectTrack('${t.id}')"><img src="${esc(t.image)}" alt=""><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div><div style="font-size:11px;color:var(--ink-3);font-family:var(--mono)">${esc(t.model)} · ${esc(t.duration || '--')}</div></div></button>`
+  ).join('');
+}
+
+async function loadConfig() {
+  try {
+    const r = await fetch('/api/guest/config');
+    const d = await r.json();
+    guestDisabled = !d.guest_trial_enabled;
+    if (guestDisabled) {
+      setStatus('游客模式未开启', 'warn');
+      $('generateBtn').disabled = true;
+      $('rawPanel').classList.remove('hidden');
+      $('raw').textContent = '管理员尚未开启游客试用页，请登录管理后台开启或使用 /test 工作台。';
+      return;
+    }
+    $('generateBtn').disabled = busy;
+    renderModels(d.models);
+    if (d.max_daily_guest_uses > 0 || d.guest_global_daily_limit > 0) {
+      $('usageBar').classList.remove('hidden');
+      $('remainingDisplay').textContent = d.remaining_daily_uses ?? '-';
+    }
+    if (d.guest_global_daily_limit > 0) {
+      $('globalUsageText').classList.remove('hidden');
+      $('globalRemainingDisplay').textContent = d.remaining_global_daily_uses ?? '-';
+    }
+  } catch (e) {
+    setStatus('配置加载失败', 'err');
+  }
+}
+
+async function generate() {
+  const prompt = $('promptInput').value.trim();
+  if (!prompt) return alert('请先输入音乐描述');
+  busy = true;
+  $('generateBtn').disabled = true;
+  $('loading').classList.add('show');
+  $('stepBar').style.width = '12%';
+  $('stepText').textContent = '正在提交生成请求...';
+  setStatus('生成中', 'busy');
+  let content = '';
+  try {
+    const r = await fetch('/api/guest/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }], stream: true })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ': ' + await r.text());
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const raw = line.slice(6).trim();
+        if (!raw || raw === '[DONE]') continue;
+        const d = JSON.parse(raw);
+        if (d.error) throw new Error(d.error.message || '生成失败');
+        const delta = d.choices?.[0]?.delta || {};
+        if (delta.reasoning_content) {
+          const msg = String(delta.reasoning_content).trim();
+          $('stepText').textContent = msg.slice(0, 72);
+          const pct = msg.match(/\[(\d+)%\]/);
+          if (pct) $('stepBar').style.width = pct[1] + '%';
+        }
+        if (delta.content) content += delta.content;
+      }
+    }
+    const clips = parseMd(content);
+    const created = (clips.length ? clips : [{}]).map((c, i) => ({
+      id: 't' + Date.now() + i,
+      title: c.title || ('AI 音乐作品 #' + (i + 1)),
+      prompt,
+      model,
+      duration: c.duration || '--',
+      lyrics: c.lyrics || '',
+      audio: c.audio || c.wav || '',
+      image: c.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&auto=format&fit=crop&q=80'
+    }));
+    tracks = [...created, ...tracks].slice(0, 12);
+    selectTrack(created[0].id);
+    setStatus('生成完成', 'ok');
+  } catch (e) {
+    setStatus('生成失败', 'err');
+    $('rawPanel').classList.remove('hidden');
+    $('raw').textContent = e.message;
+  } finally {
+    busy = false;
+    $('generateBtn').disabled = guestDisabled;
+    $('loading').classList.remove('show');
+    loadConfig();
+  }
+}
+
+function fmt(s) { s = isFinite(s) ? s : 0; return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function bindPlayer() {
+  const a = $('player');
+  $('playBtn').onclick = () => { if (a.paused) a.play().catch(() => {}); else a.pause(); };
+  a.onplay = () => { $('playBtn').textContent = 'Ⅱ'; $('playState').textContent = '正在播放'; $('playHint').textContent = cur ? cur.title : ''; };
+  a.onpause = () => { $('playBtn').textContent = '▶'; $('playState').textContent = '已暂停'; };
+  a.onloadedmetadata = () => { $('durTime').textContent = fmt(a.duration); };
+  a.ontimeupdate = () => { if (a.duration) $('progress').value = a.currentTime / a.duration; $('curTime').textContent = fmt(a.currentTime); };
+  $('progress').oninput = (e) => { if (a.duration) a.currentTime = e.target.value * a.duration; };
+  $('volume').oninput = (e) => { a.volume = e.target.value; };
+}
+
+function drawViz() {
+  const c = $('viz'), ctx = c.getContext('2d'), a = $('player');
+  let t = 0;
+  (function loop() {
+    const w = c.width, h = c.height;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(15,23,42,.05)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 56) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    const active = busy || !a.paused;
+    ctx.beginPath();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = active ? '#0F766E' : '#CBD5E1';
+    if (active) {
+      t += 0.045;
+      for (let x = 0; x <= w; x += 6) {
+        const y = h / 2 + Math.sin(x * 0.022 + t * 2.8) * 24 * Math.sin(t + x * 0.004) + Math.sin(x * 0.07 - t) * 7;
+        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+    } else {
+      ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+    }
+    ctx.stroke();
+    requestAnimationFrame(loop);
+  })();
+}
+
+renderModels();
+$('presetTags').innerHTML = presets.map((p) => `<button type="button" class="preset-chip">+ ${esc(p)}</button>`).join('');
+[...$('presetTags').children].forEach((b) => {
+  b.onclick = () => { $('promptInput').value = '一首' + b.textContent.slice(2) + '风格的歌曲，编曲层次丰富，副歌旋律抓耳'; };
+});
+$('clearPrompt').onclick = () => { $('promptInput').value = ''; $('promptInput').focus(); };
+$('generateBtn').onclick = generate;
+bindPlayer();
+drawViz();
+loadConfig();
 </script>
 </body>
 </html>

@@ -1039,3 +1039,154 @@ func TestCreateAccountDefaultsBearerModeWhenOnlyBearerProvided(t *testing.T) {
 		t.Fatalf("ProtocolMode = %q, want bearer", account.ProtocolMode)
 	}
 }
+
+func TestConfigCacheWriteThroughInvalidation(t *testing.T) {
+	ctx := context.Background()
+	db := newTestStore(t)
+
+	// Populate caches first
+	snap1, err := db.GetAdminConfigSnapshot(ctx)
+	if err != nil {
+		t.Fatalf("GetAdminConfigSnapshot() error = %v", err)
+	}
+	if snap1.APIKey != "test-api-key" {
+		t.Fatalf("initial APIKey = %q, want test-api-key", snap1.APIKey)
+	}
+
+	if err := db.UpdateAdminConfig(ctx, "admin", "rotated-key", true, 5, true, 7, 20); err != nil {
+		t.Fatalf("UpdateAdminConfig() error = %v", err)
+	}
+	snap2, err := db.GetAdminConfigSnapshot(ctx)
+	if err != nil {
+		t.Fatalf("GetAdminConfigSnapshot() after update error = %v", err)
+	}
+	if snap2.APIKey != "rotated-key" || !snap2.DebugEnabled || snap2.ErrorBan != 5 || !snap2.GuestTrialEnabled || snap2.MaxDailyGuestUses != 7 || snap2.GuestGlobalDailyLimit != 20 {
+		t.Fatalf("cached admin config was stale after update: %+v", snap2)
+	}
+
+	// Active accounts snapshot invalidates on Create/SetAccountActive/Delete
+	accs0, err := db.GetActiveAccountsSnapshot(ctx)
+	if err != nil || len(accs0) != 0 {
+		t.Fatalf("initial active accounts = %d err=%v, want 0", len(accs0), err)
+	}
+	id, err := db.CreateAccount(ctx, domain.Account{Email: "cache@example.test", FlowBearer: "bearer-1"})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+	accs1, err := db.GetActiveAccountsSnapshot(ctx)
+	if err != nil || len(accs1) != 1 || accs1[0].ID != id {
+		t.Fatalf("active accounts after create = %+v err=%v", accs1, err)
+	}
+	if err := db.SetAccountActive(ctx, id, false); err != nil {
+		t.Fatalf("SetAccountActive() error = %v", err)
+	}
+	accs2, err := db.GetActiveAccountsSnapshot(ctx)
+	if err != nil || len(accs2) != 0 {
+		t.Fatalf("active accounts after disable = %+v err=%v", accs2, err)
+	}
+}
+
+func TestRecordAccountGenerationResultAtomic(t *testing.T) {
+	ctx := context.Background()
+	db := newTestStore(t)
+
+	id, err := db.CreateAccount(ctx, domain.Account{Email: "atomic@example.test", FlowBearer: "bearer"})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	if err := db.RecordAccountGenerationResult(ctx, id, "music", false); err != nil {
+		t.Fatalf("RecordAccountGenerationResult(fail) error = %v", err)
+	}
+	acc, err := db.GetAccount(ctx, id)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+	if acc.ErrorCount != 1 || acc.ConsecutiveErrorCount != 1 || acc.TodayErrorCount != 1 || acc.UseCount != 1 || acc.LastUsedAt == nil {
+		t.Fatalf("unexpected account state after failure: %+v", acc)
+	}
+
+	if err := db.RecordAccountGenerationResult(ctx, id, "music", true); err != nil {
+		t.Fatalf("RecordAccountGenerationResult(success) error = %v", err)
+	}
+	acc, err = db.GetAccount(ctx, id)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+	if acc.MusicCount != 1 || acc.TodayMusicCount != 1 || acc.ConsecutiveErrorCount != 0 || acc.UseCount != 2 {
+		t.Fatalf("unexpected account state after success: %+v", acc)
+	}
+}
+
+func TestUpdateRequestLogProgressOnlyUpdatesInFlight(t *testing.T) {
+	ctx := context.Background()
+	db := newTestStore(t)
+
+	id, err := db.CreateRequestLog(ctx, domain.RequestLog{
+		Operation:   "music.generate",
+		RequestBody: `{"prompt":"hello"}`,
+		StatusCode:  102,
+		StatusText:  "started",
+		Progress:    10,
+	})
+	if err != nil {
+		t.Fatalf("CreateRequestLog() error = %v", err)
+	}
+	if err := db.UpdateRequestLogProgress(ctx, id, "polling", 65); err != nil {
+		t.Fatalf("UpdateRequestLogProgress() error = %v", err)
+	}
+	logRow, err := db.GetLogDetail(ctx, id)
+	if err != nil {
+		t.Fatalf("GetLogDetail() error = %v", err)
+	}
+	if logRow.StatusText != "polling" || logRow.Progress != 65 || logRow.RequestBody != `{"prompt":"hello"}` {
+		t.Fatalf("unexpected in-flight log after progress update: %+v", logRow)
+	}
+
+	// Mark terminal
+	if err := db.UpdateRequestLog(ctx, id, domain.RequestLog{
+		RequestBody: `{"prompt":"hello"}`,
+		StatusCode:  200,
+		StatusText:  "completed",
+		Progress:    100,
+	}); err != nil {
+		t.Fatalf("UpdateRequestLog() error = %v", err)
+	}
+	// Late progress update must not overwrite terminal row
+	if err := db.UpdateRequestLogProgress(ctx, id, "late-polling", 70); err != nil {
+		t.Fatalf("UpdateRequestLogProgress(terminal) error = %v", err)
+	}
+	logRow, err = db.GetLogDetail(ctx, id)
+	if err != nil {
+		t.Fatalf("GetLogDetail() error = %v", err)
+	}
+	if logRow.StatusCode != 200 || logRow.StatusText != "completed" || logRow.Progress != 100 {
+		t.Fatalf("terminal log was overwritten by late progress: %+v", logRow)
+	}
+}
+
+func TestGuestUsageBoundDateAndGlobalCount(t *testing.T) {
+	ctx := context.Background()
+	db := newTestStore(t)
+
+	for i := 0; i < 2; i++ {
+		if err := db.IncrementGuestUsage(ctx, "10.0.0.1"); err != nil {
+			t.Fatalf("IncrementGuestUsage(ip1) error = %v", err)
+		}
+	}
+	if err := db.IncrementGuestUsage(ctx, "10.0.0.2"); err != nil {
+		t.Fatalf("IncrementGuestUsage(ip2) error = %v", err)
+	}
+	ip1, err := db.GetTodayGuestUsage(ctx, "10.0.0.1")
+	if err != nil || ip1 != 2 {
+		t.Fatalf("GetTodayGuestUsage(ip1) = %d err=%v, want 2", ip1, err)
+	}
+	ip3, err := db.GetTodayGuestUsage(ctx, "10.0.0.3")
+	if err != nil || ip3 != 0 {
+		t.Fatalf("GetTodayGuestUsage(ip3) = %d err=%v, want 0", ip3, err)
+	}
+	global, err := db.GetTodayGlobalGuestUsage(ctx)
+	if err != nil || global != 3 {
+		t.Fatalf("GetTodayGlobalGuestUsage() = %d err=%v, want 3", global, err)
+	}
+}

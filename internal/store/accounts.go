@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,8 +20,19 @@ a.music_count, a.today_music_count, a.image_count, a.video_count, a.error_count,
 a.today_error_count, a.consecutive_error_count, a.created_at, a.updated_at,
 a.image_enabled, a.video_enabled, a.upscale_enabled, a.image_concurrency, a.video_concurrency`
 
+var allowedAccountUpdateFields = map[string]struct{}{
+	"email": {}, "name": {}, "remark": {}, "is_active": {}, "protocol_mode": {},
+	"refresh_token": {}, "access_token": {}, "provider_token": {}, "provider_refresh_token": {},
+	"flow_bearer": {}, "cookies": {}, "login_account": {}, "login_password": {}, "proxy_url": {},
+	"auto_refresh_enabled": {}, "refresh_interval_minutes": {}, "expires_at": {}, "at_expires": {},
+	"last_refresh_at": {}, "last_refresh_result": {}, "last_used_at": {}, "credits": {},
+	"tokens_remaining": {}, "subscription_tier": {}, "use_count": {}, "music_count": {},
+	"today_music_count": {}, "image_count": {}, "video_count": {}, "error_count": {},
+	"today_error_count": {}, "consecutive_error_count": {}, "today_date": {},
+}
+
 func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+accountColumns+` FROM accounts a ORDER BY a.id DESC`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT `+accountColumns+` FROM accounts a ORDER BY a.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -28,17 +40,53 @@ func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
 	return scanAccounts(rows)
 }
 
+// GetActiveAccounts returns a fresh copy of active accounts using a lock-free
+// atomic snapshot cache invalidated on every account mutation.
 func (s *Store) GetActiveAccounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.db.QueryContext(ctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.is_active = ? ORDER BY a.last_used_at ASC, a.id ASC`), true)
+	snap, err := s.GetActiveAccountsSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return scanAccounts(rows)
+	out := make([]domain.Account, len(snap))
+	copy(out, snap)
+	return out, nil
+}
+
+// GetActiveAccountsSnapshot returns a read-only cached slice of active accounts
+// without copying; callers MUST NOT mutate the returned slice elements in place.
+func (s *Store) GetActiveAccountsSnapshot(ctx context.Context) ([]domain.Account, error) {
+	if cached := s.activeAccCache.Load(); cached != nil && cacheValid(cached.expiresAt) {
+		return cached.val, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	v, err, _ := s.sf.Do("active_accounts", func() (any, error) {
+		if cached := s.activeAccCache.Load(); cached != nil && cacheValid(cached.expiresAt) {
+			return cached.val, nil
+		}
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		rows, err := s.reader().QueryContext(qctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.is_active = ? ORDER BY a.last_used_at ASC, a.id ASC`), true)
+		if err != nil {
+			return ([]domain.Account)(nil), err
+		}
+		defer rows.Close()
+		accounts, err := scanAccounts(rows)
+		if err != nil {
+			return ([]domain.Account)(nil), err
+		}
+		s.activeAccCache.Store(&cachedItem[[]domain.Account]{val: accounts, expiresAt: s.cacheExpiry()})
+		return accounts, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]domain.Account), nil
 }
 
 func (s *Store) GetAccount(ctx context.Context, id int64) (*domain.Account, error) {
-	row := s.db.QueryRowContext(ctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.id = ?`), id)
+	row := s.reader().QueryRowContext(ctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.id = ?`), id)
 	account, err := scanAccount(row)
 	if err != nil {
 		return nil, translateErr(err)
@@ -51,7 +99,7 @@ func (s *Store) GetAccountByEmail(ctx context.Context, email string) (*domain.Ac
 	if email == "" {
 		return nil, ErrNotFound
 	}
-	row := s.db.QueryRowContext(ctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.email = ?`), email)
+	row := s.reader().QueryRowContext(ctx, s.bind(`SELECT `+accountColumns+` FROM accounts a WHERE a.email = ?`), email)
 	account, err := scanAccount(row)
 	if err != nil {
 		return nil, translateErr(err)
@@ -98,6 +146,7 @@ image_concurrency, video_concurrency, today_date, created_at, updated_at
 	if err := row.Scan(&id); err != nil {
 		return 0, err
 	}
+	s.activeAccCache.Store(nil)
 	return id, nil
 }
 
@@ -177,6 +226,7 @@ WHERE id = ?`), email, name, remark, a.ProtocolMode, refreshToken,
 		loginAccount, loginPassword, proxyURL, a.AutoRefreshEnabled, a.RefreshIntervalMins,
 		nullableArg(expiresAt), nullableArg(atExpires), a.ImageEnabled, a.VideoEnabled, a.UpscaleEnabled,
 		defaultInt(a.ImageConcurrency, -1), defaultInt(a.VideoConcurrency, -1), id)
+	s.activeAccCache.Store(nil)
 	return err
 }
 
@@ -200,72 +250,112 @@ func (s *Store) UpdateAccountFields(ctx context.Context, id int64, updates map[s
 	if len(updates) == 0 {
 		return nil
 	}
-	allowed := map[string]struct{}{
-		"email": {}, "name": {}, "remark": {}, "is_active": {}, "protocol_mode": {},
-		"refresh_token": {}, "access_token": {}, "provider_token": {}, "provider_refresh_token": {},
-		"flow_bearer": {}, "cookies": {}, "login_account": {}, "login_password": {}, "proxy_url": {},
-		"auto_refresh_enabled": {}, "refresh_interval_minutes": {}, "expires_at": {}, "at_expires": {},
-		"last_refresh_at": {}, "last_refresh_result": {}, "last_used_at": {}, "credits": {},
-		"tokens_remaining": {}, "subscription_tier": {}, "use_count": {}, "music_count": {},
-		"today_music_count": {}, "image_count": {}, "video_count": {}, "error_count": {},
-		"today_error_count": {}, "consecutive_error_count": {}, "today_date": {},
-	}
-	parts := make([]string, 0, len(updates)+1)
-	args := make([]any, 0, len(updates)+1)
-	for key, value := range updates {
-		if _, ok := allowed[key]; !ok {
-			continue
+	keys := make([]string, 0, len(updates))
+	for key := range updates {
+		if _, ok := allowedAccountUpdateFields[key]; ok {
+			keys = append(keys, key)
 		}
-		parts = append(parts, key+" = ?")
-		args = append(args, value)
 	}
-	if len(parts) == 0 {
+	if len(keys) == 0 {
 		return nil
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys)+1)
+	args := make([]any, 0, len(keys)+1)
+	for _, key := range keys {
+		parts = append(parts, key+" = ?")
+		args = append(args, updates[key])
 	}
 	parts = append(parts, "updated_at = CURRENT_TIMESTAMP")
 	args = append(args, id)
 	_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET `+strings.Join(parts, ", ")+` WHERE id = ?`), args...)
+	s.activeAccCache.Store(nil)
 	return err
 }
 
 func (s *Store) DeleteAccount(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`DELETE FROM accounts WHERE id = ?`), id)
+	s.activeAccCache.Store(nil)
 	return err
 }
 
 func (s *Store) SetAccountActive(ctx context.Context, id int64, active bool) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), active, id)
+	s.activeAccCache.Store(nil)
 	return err
 }
 
 func (s *Store) TouchAccountUsed(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET last_used_at = CURRENT_TIMESTAMP, use_count = use_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), id)
+	s.activeAccCache.Store(nil)
 	return err
 }
 
 func (s *Store) IncrementAccountStat(ctx context.Context, id int64, stat string, success bool) error {
+	return s.updateAccountStat(ctx, id, stat, success, false)
+}
+
+// RecordAccountGenerationResult atomically updates daily counters, success/error
+// stats, last_used_at, and use_count in a single SQL statement.
+func (s *Store) RecordAccountGenerationResult(ctx context.Context, id int64, stat string, success bool) error {
+	return s.updateAccountStat(ctx, id, stat, success, true)
+}
+
+func (s *Store) updateAccountStat(ctx context.Context, id int64, stat string, success bool, touchUsed bool) error {
 	setDate := today()
-	_, _ = s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET today_music_count = CASE WHEN today_date <> ? THEN 0 ELSE today_music_count END, today_error_count = CASE WHEN today_date <> ? THEN 0 ELSE today_error_count END, today_date = ? WHERE id = ?`), setDate, setDate, setDate, id)
+	touchClause := ""
+	if touchUsed {
+		touchClause = ", last_used_at = CURRENT_TIMESTAMP, use_count = use_count + 1"
+	}
+	var err error
 	if !success {
-		_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET error_count = error_count + 1, today_error_count = today_error_count + 1, consecutive_error_count = consecutive_error_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), id)
+		_, err = s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET
+today_music_count = CASE WHEN today_date <> ? THEN 0 ELSE today_music_count END,
+today_error_count = CASE WHEN today_date <> ? THEN 1 ELSE today_error_count + 1 END,
+today_date = ?,
+error_count = error_count + 1,
+consecutive_error_count = consecutive_error_count + 1`+touchClause+`,
+updated_at = CURRENT_TIMESTAMP
+WHERE id = ?`), setDate, setDate, setDate, id)
+		s.activeAccCache.Store(nil)
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(stat)) {
 	case "image":
-		_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET image_count = image_count + 1, consecutive_error_count = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), id)
-		return err
+		_, err = s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET
+today_music_count = CASE WHEN today_date <> ? THEN 0 ELSE today_music_count END,
+today_error_count = CASE WHEN today_date <> ? THEN 0 ELSE today_error_count END,
+today_date = ?,
+image_count = image_count + 1,
+consecutive_error_count = 0`+touchClause+`,
+updated_at = CURRENT_TIMESTAMP
+WHERE id = ?`), setDate, setDate, setDate, id)
 	case "video":
-		_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET video_count = video_count + 1, consecutive_error_count = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), id)
-		return err
+		_, err = s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET
+today_music_count = CASE WHEN today_date <> ? THEN 0 ELSE today_music_count END,
+today_error_count = CASE WHEN today_date <> ? THEN 0 ELSE today_error_count END,
+today_date = ?,
+video_count = video_count + 1,
+consecutive_error_count = 0`+touchClause+`,
+updated_at = CURRENT_TIMESTAMP
+WHERE id = ?`), setDate, setDate, setDate, id)
 	default:
-		_, err := s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET music_count = music_count + 1, today_music_count = today_music_count + 1, consecutive_error_count = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`), id)
-		return err
+		_, err = s.db.ExecContext(ctx, s.bind(`UPDATE accounts SET
+today_music_count = CASE WHEN today_date <> ? THEN 1 ELSE today_music_count + 1 END,
+today_error_count = CASE WHEN today_date <> ? THEN 0 ELSE today_error_count END,
+today_date = ?,
+music_count = music_count + 1,
+consecutive_error_count = 0`+touchClause+`,
+updated_at = CURRENT_TIMESTAMP
+WHERE id = ?`), setDate, setDate, setDate, id)
 	}
+	s.activeAccCache.Store(nil)
+	return err
 }
 
 func (s *Store) GetDashboardStats(ctx context.Context) (domain.DashboardStats, error) {
 	var stats domain.DashboardStats
-	row := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN is_active THEN 1 ELSE 0 END), 0), COALESCE(SUM(music_count), 0), COALESCE(SUM(today_music_count), 0), COALESCE(SUM(image_count), 0), COALESCE(SUM(video_count), 0), COALESCE(SUM(error_count), 0), COALESCE(SUM(today_error_count), 0) FROM accounts`)
+	row := s.reader().QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN is_active THEN 1 ELSE 0 END), 0), COALESCE(SUM(music_count), 0), COALESCE(SUM(today_music_count), 0), COALESCE(SUM(image_count), 0), COALESCE(SUM(video_count), 0), COALESCE(SUM(error_count), 0), COALESCE(SUM(today_error_count), 0) FROM accounts`)
 	if err := row.Scan(&stats.TotalTokens, &stats.ActiveTokens, &stats.TotalMusic, &stats.TodayMusic, &stats.TotalImages, &stats.TotalVideos, &stats.TotalErrors, &stats.TodayErrors); err != nil {
 		return stats, err
 	}

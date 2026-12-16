@@ -23,11 +23,22 @@ func (s *Store) UpdateRequestLog(ctx context.Context, id int64, entry domain.Req
 	return err
 }
 
+// UpdateRequestLogProgress updates only status_text and progress for an in-flight
+// request (status_code = 102), avoiding full-row rewrites and preventing races
+// with terminal updates.
+func (s *Store) UpdateRequestLogProgress(ctx context.Context, id int64, statusText string, progress int) error {
+	if id <= 0 {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, s.bind(`UPDATE request_logs SET status_text = ?, progress = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status_code = ?`), statusText, progress, id, 102)
+	return err
+}
+
 func (s *Store) GetLogs(ctx context.Context, limit int) ([]domain.RequestLog, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, '' AS request_body, '' AS response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id ORDER BY l.id DESC LIMIT ?`), limit)
+	rows, err := s.reader().QueryContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, '' AS request_body, '' AS response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id ORDER BY l.id DESC LIMIT ?`), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +50,7 @@ func (s *Store) GetActiveLogs(ctx context.Context, limit int) ([]domain.RequestL
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, '' AS request_body, '' AS response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id WHERE l.status_code = ? OR LOWER(l.status_text) IN ('started', 'queued', 'token_selected', 'token_ready', 'streaming', 'polling', 'caching', 'processing', 'running') ORDER BY l.updated_at DESC, l.id DESC LIMIT ?`), 102, limit)
+	rows, err := s.reader().QueryContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, '' AS request_body, '' AS response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id WHERE l.status_code = ? OR LOWER(l.status_text) IN ('started', 'queued', 'token_selected', 'token_ready', 'streaming', 'polling', 'caching', 'processing', 'running') ORDER BY l.updated_at DESC, l.id DESC LIMIT ?`), 102, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +74,7 @@ func (s *Store) FinalizeStaleActiveLogs(ctx context.Context, cutoff time.Time) e
 }
 
 func (s *Store) GetLogDetail(ctx context.Context, id int64) (*domain.RequestLog, error) {
-	row := s.db.QueryRowContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, l.request_body, l.response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id WHERE l.id = ?`), id)
+	row := s.reader().QueryRowContext(ctx, s.bind(`SELECT l.id, l.account_id, COALESCE(a.email, ''), l.operation, l.request_body, l.response_body, l.response_body_excerpt, l.status_code, l.duration_ms, l.status_text, l.progress, l.error_summary, l.created_at, l.updated_at FROM request_logs l LEFT JOIN accounts a ON a.id = l.account_id WHERE l.id = ?`), id)
 	log, err := scanLog(row)
 	if err != nil {
 		return nil, translateErr(err)

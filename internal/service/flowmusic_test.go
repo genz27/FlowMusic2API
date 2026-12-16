@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,9 +32,14 @@ func TestIsAuthFailureUsesStructuredHTTPStatus(t *testing.T) {
 }
 
 func TestFlowHeadersNormalizePastedBearerPrefix(t *testing.T) {
-	var auth string
+	var (
+		mu    sync.Mutex
+		auths []string
+	)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth = r.Header.Get("Authorization")
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
 		writeTestJSON(t, w, map[string]any{"data": map[string]any{"credits_remaining": 12}})
 	}))
 	t.Cleanup(server.Close)
@@ -42,8 +48,15 @@ func TestFlowHeadersNormalizePastedBearerPrefix(t *testing.T) {
 	if _, err := client.GetCredits(context.Background(), domain.Account{FlowBearer: " bearer flow-bearer "}); err != nil {
 		t.Fatalf("GetCredits() error = %v", err)
 	}
-	if auth != "Bearer flow-bearer" {
-		t.Fatalf("Authorization = %q, want Bearer flow-bearer", auth)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(auths) == 0 {
+		t.Fatalf("expected at least one Authorization header")
+	}
+	for _, auth := range auths {
+		if auth != "Bearer flow-bearer" {
+			t.Fatalf("Authorization = %q, want Bearer flow-bearer", auth)
+		}
 	}
 }
 
@@ -189,12 +202,17 @@ func TestRefreshSupabaseFailsWithoutFlowBearer(t *testing.T) {
 		UpstreamTimeout:  time.Second,
 	})
 
+	// FlowMusic business APIs authenticate via Supabase JWT directly; missing provider_token
+	// must NOT block Supabase token refresh.
 	updated, err := client.RefreshSupabase(context.Background(), domain.Account{RefreshToken: "old-refresh"})
-	if err == nil {
-		t.Fatalf("RefreshSupabase() error = nil, want missing provider_token error")
+	if err != nil {
+		t.Fatalf("RefreshSupabase() error = %v, want nil (non-blocking Supabase JWT refresh)", err)
 	}
-	if updated.FlowBearer != "" || updated.AT != "supabase-access" || updated.AccessToken != "" {
-		t.Fatalf("Supabase access token must not be treated as FlowMusic bearer: %+v", updated)
+	if updated.FlowBearer != "supabase-access" || updated.AT != "supabase-access" || updated.RefreshToken != "new-refresh" {
+		t.Fatalf("expected Supabase JWT to be used directly as bearer: %+v", updated)
+	}
+	if !strings.Contains(updated.Cookies, "sb-sb-auth-token.0=") {
+		t.Fatalf("expected updated Supabase auth cookie, got %q", updated.Cookies)
 	}
 }
 
@@ -1324,18 +1342,18 @@ func TestRefreshAccountPersistsPartialSupabaseRefreshOnProviderTokenMissing(t *t
 
 	accounts := NewAccountService(cfg, db, NewFlowMusicClient(cfg))
 	_, err = accounts.RefreshAccount(context.Background(), id)
-	if err == nil || !strings.Contains(err.Error(), "provider_token is missing") {
-		t.Fatalf("RefreshAccount() error = %v, want missing provider_token", err)
+	if err != nil {
+		t.Fatalf("RefreshAccount() error = %v, want nil with valid Supabase JWT", err)
 	}
 	stored, err := db.GetAccount(context.Background(), id)
 	if err != nil {
 		t.Fatalf("GetAccount() error = %v", err)
 	}
 	if stored.RefreshToken != "rotated-refresh-token" || stored.Email != "rotated@example.test" || stored.Name != "Rotated User" {
-		t.Fatalf("partial Supabase refresh fields were not persisted: %+v", stored)
+		t.Fatalf("Supabase refresh fields were not persisted: %+v", stored)
 	}
-	if !strings.Contains(stored.LastRefreshResult, "provider_token is missing") {
-		t.Fatalf("last refresh result = %q, want provider_token error", stored.LastRefreshResult)
+	if stored.LastRefreshResult != "supabase_jwt_refresh_success" {
+		t.Fatalf("last refresh result = %q, want supabase_jwt_refresh_success", stored.LastRefreshResult)
 	}
 }
 
@@ -3218,6 +3236,418 @@ func TestFailLogPersistsCanceledContextWithBackgroundWrite(t *testing.T) {
 	}
 	if log.StatusCode != 499 || log.StatusText != "canceled" || log.Progress != 100 || !strings.Contains(log.ResponseBody, "context canceled") {
 		t.Fatalf("canceled failLog was not persisted correctly: %+v", log)
+	}
+}
+
+func TestLyria4ToolCallsAndStreamDiagnostics(t *testing.T) {
+	// 1) lyria__write_song_plan emits planning progress
+	planEv := parseConversationStreamEvent("part", `{"status":"start","part":{"part_kind":"tool-call","tool_name":"lyria__write_song_plan","args":{"user_intent":"melancholic lo-fi piano"}}}`)
+	if planEv.ToolName != "lyria__write_song_plan" {
+		t.Fatalf("planEv.ToolName = %q, want lyria__write_song_plan", planEv.ToolName)
+	}
+	if msgs := planEv.ProgressMessages(); len(msgs) == 0 || !strings.Contains(msgs[0], "规划歌曲方案") {
+		t.Fatalf("expected song plan progress message, got %v", msgs)
+	}
+
+	// 2) lyria__generate_song_async returns clip_id_a / clip_id_b & operation_id
+	genEv := parseConversationStreamEvent("part", `{"status":"end","part":{"part_kind":"tool-return","tool_name":"lyria__generate_song_async","content":{"operation_id":"op-lyria4","clip_id_a":"11111111-1111-1111-1111-111111111111","clip_id_b":"22222222-2222-2222-2222-222222222222"}}}`)
+	if len(genEv.OperationIDs) != 1 || genEv.OperationIDs[0] != "op-lyria4" {
+		t.Fatalf("genEv.OperationIDs = %v, want [op-lyria4]", genEv.OperationIDs)
+	}
+	if len(genEv.ClipIDs) != 2 {
+		t.Fatalf("genEv.ClipIDs = %v, want 2 IDs", genEv.ClipIDs)
+	}
+
+	// 3) generated-title emits title progress
+	titleEv := parseConversationStreamEvent("generated-title", `{"title":"Midnight Velvet"}`)
+	if msgs := titleEv.ProgressMessages(); len(msgs) == 0 || !strings.Contains(msgs[0], "Midnight Velvet") {
+		t.Fatalf("generated-title ProgressMessages = %v, want Midnight Velvet", msgs)
+	}
+
+	// 4) streamAudioDiagnostics recognizes lyria__generate_song
+	result := ConversationResult{
+		RawEvents: []string{`{"status":"end","part":{"part_kind":"tool-call","tool_name":"lyria__generate_song"}}`},
+	}
+	hasToolCall, _ := streamAudioDiagnostics(result)
+	if !hasToolCall {
+		t.Fatalf("streamAudioDiagnostics() hasToolCall = false, want true for lyria__generate_song")
+	}
+}
+
+func TestGetCreditsRunsEndpointsInParallel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(80 * time.Millisecond)
+		switch r.URL.Path {
+		case "/__api/billing/credits":
+			writeTestJSON(t, w, map[string]any{"data": map[string]any{"credits_remaining": 42, "tokens_remaining": 100}})
+		case "/__api/billing/subscription":
+			writeTestJSON(t, w, map[string]any{"data": map[string]any{"subscription_tier": "member"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewFlowMusicClient(config.Config{FlowMusicBaseURL: server.URL, UpstreamTimeout: 2 * time.Second})
+	start := time.Now()
+	info, err := client.GetCredits(context.Background(), domain.Account{FlowBearer: "tok"})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("GetCredits() error = %v", err)
+	}
+	if info.CreditsRemaining != 42 || info.TokensRemaining != 100 || info.SubscriptionTier != "member" {
+		t.Fatalf("unexpected CreditInfo: %+v", info)
+	}
+	if elapsed >= 150*time.Millisecond {
+		t.Fatalf("GetCredits() took %v, expected parallel execution (<150ms)", elapsed)
+	}
+}
+
+func TestGetUpstreamModelsAndClipStems(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/__api/models":
+			writeTestJSON(t, w, map[string]any{
+				"models": []map[string]any{
+					{
+						"public_name":                "Lyria 4",
+						"label":                      "Lyria 4",
+						"is_default":                 true,
+						"max_audio_upload_duration_s": 307.2,
+						"max_audio_upload_bytes":     62914560,
+					},
+				},
+			})
+		case "/__api/stems/clip/clip-abc":
+			writeTestJSON(t, w, map[string]any{
+				"stems": map[string]string{
+					"vocals":       "YmFzZTY0LXZvY2Fscw==",
+					"instrumental": "YmFzZTY0LWluc3Q=",
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewFlowMusicClient(config.Config{FlowMusicBaseURL: server.URL, UpstreamTimeout: time.Second})
+	models, err := client.GetUpstreamModels(context.Background(), domain.Account{FlowBearer: "tok"})
+	if err != nil {
+		t.Fatalf("GetUpstreamModels() error = %v", err)
+	}
+	if len(models) != 1 || models[0].PublicName != "Lyria 4" || !models[0].IsDefault {
+		t.Fatalf("unexpected upstream models: %+v", models)
+	}
+
+	stems, err := client.GetClipStems(context.Background(), domain.Account{FlowBearer: "tok"}, "clip-abc")
+	if err != nil {
+		t.Fatalf("GetClipStems() error = %v", err)
+	}
+	if stems["vocals"] != "YmFzZTY0LXZvY2Fscw==" || stems["instrumental"] != "YmFzZTY0LWluc3Q=" {
+		t.Fatalf("unexpected stems: %+v", stems)
+	}
+}
+
+func TestAccountLeaseEventDrivenWakeupAndTierConcurrency(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:              dir,
+		DatabaseDriver:       "sqlite",
+		DatabaseURL:          filepath.Join(dir, "lease.db"),
+		DefaultAdminUser:     "admin",
+		DefaultAdminPassword: "admin",
+		DefaultAPIKey:        "test-api-key",
+		TokenRefreshInterval: time.Hour,
+		TokenRefreshLead:     time.Minute,
+		GenerationTimeout:    time.Minute,
+	}
+	db, err := store.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("store.New() error = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	if err := db.EnsureDefaults(ctx); err != nil {
+		t.Fatalf("EnsureDefaults() error = %v", err)
+	}
+
+	// 1) Unknown/empty tier -> 1 slot; verify event-driven wakeup is fast (< 100ms, not 200ms poll sleep)
+	singleID, err := db.CreateAccount(ctx, domain.Account{
+		Email:        "single@example.test",
+		ProtocolMode: "bearer",
+		FlowBearer:   "b1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+	svc := NewAccountService(cfg, db, NewFlowMusicClient(cfg))
+	acc1, rel1, err := svc.AcquireLeaseExcluding(ctx, nil, time.Second)
+	if err != nil || acc1.ID != singleID {
+		t.Fatalf("AcquireLeaseExcluding(1) = %+v err=%v", acc1, err)
+	}
+
+	releaseAt := make(chan time.Time, 1)
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		releaseAt <- time.Now()
+		rel1()
+	}()
+
+	acc2, rel2, err := svc.AcquireLeaseExcluding(ctx, nil, time.Second)
+	gotAt := time.Now()
+	if err != nil || acc2.ID != singleID {
+		t.Fatalf("AcquireLeaseExcluding(2) = %+v err=%v", acc2, err)
+	}
+	rel2()
+	wakeupLatency := gotAt.Sub(<-releaseAt)
+	if wakeupLatency > 100*time.Millisecond {
+		t.Fatalf("event-driven lease wakeup latency = %v, want <100ms", wakeupLatency)
+	}
+
+	// 2) Member tier account supports multiple concurrent leases (>1)
+	if err := db.SetAccountActive(ctx, singleID, false); err != nil {
+		t.Fatalf("SetAccountActive() error = %v", err)
+	}
+	memberID, err := db.CreateAccount(ctx, domain.Account{
+		Email:            "member@example.test",
+		ProtocolMode:     "bearer",
+		FlowBearer:       "b2",
+		SubscriptionTier: "member",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount(member) error = %v", err)
+	}
+	var releases []func()
+	for i := 0; i < 4; i++ {
+		acc, rel, err := svc.AcquireLeaseExcluding(ctx, nil, 100*time.Millisecond)
+		if err != nil || acc.ID != memberID {
+			t.Fatalf("member lease %d failed: acc=%+v err=%v", i, acc, err)
+		}
+		releases = append(releases, rel)
+	}
+	for _, rel := range releases {
+		rel()
+	}
+}
+
+func TestAccountRefreshSingleflightCoalescesConcurrentRefreshes(t *testing.T) {
+	var supabaseHits atomic.Int32
+	flowServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(t, w, map[string]any{"data": map[string]string{"access_token": "fresh-flow-bearer"}})
+	}))
+	t.Cleanup(flowServer.Close)
+	supabaseServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		supabaseHits.Add(1)
+		time.Sleep(80 * time.Millisecond)
+		writeTestJSON(t, w, map[string]any{
+			"access_token":           "sb-access",
+			"refresh_token":          "sb-refresh-new",
+			"provider_token":         "google-access",
+			"provider_refresh_token": "google-refresh",
+			"expires_in":             3600,
+			"user":                   map[string]any{"email": "sf@example.test"},
+		})
+	}))
+	t.Cleanup(supabaseServer.Close)
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:              dir,
+		DatabaseDriver:       "sqlite",
+		DatabaseURL:          filepath.Join(dir, "sf.db"),
+		FlowMusicBaseURL:     flowServer.URL,
+		SupabaseBaseURL:      supabaseServer.URL,
+		SupabaseAnonKey:      "anon-key",
+		DefaultAdminUser:     "admin",
+		DefaultAdminPassword: "admin",
+		DefaultAPIKey:        "key",
+		UpstreamTimeout:      2 * time.Second,
+		TokenRefreshInterval: time.Hour,
+		TokenRefreshLead:     time.Minute,
+	}
+	db, err := store.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("store.New() error = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	if err := db.EnsureDefaults(ctx); err != nil {
+		t.Fatalf("EnsureDefaults() error = %v", err)
+	}
+	accID, err := db.CreateAccount(ctx, domain.Account{
+		Email:        "sf@example.test",
+		ProtocolMode: "refresh_token",
+		RefreshToken: "sb-refresh-old",
+		FlowBearer:   "stale-bearer",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	svc := NewAccountService(cfg, db, NewFlowMusicClient(cfg))
+	const workers = 6
+	var wg sync.WaitGroup
+	errs := make([]error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			_, errs[idx] = svc.RefreshAccount(ctx, accID)
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("worker %d RefreshAccount() error = %v", i, err)
+		}
+	}
+	if hits := supabaseHits.Load(); hits != 1 {
+		t.Fatalf("supabase refresh hits = %d, want 1 (singleflight coalescing)", hits)
+	}
+}
+
+func TestGenerationReleasesAccountLeaseBeforeSlowMediaCachingAndCachesParallel(t *testing.T) {
+	mediaStarted := make(chan struct{}, 10)
+	mediaRelease := make(chan struct{})
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mediaStarted <- struct{}{}
+		<-mediaRelease
+		time.Sleep(80 * time.Millisecond)
+		if strings.HasSuffix(r.URL.Path, ".png") {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("audio-bytes"))
+	}))
+	t.Cleanup(mediaServer.Close)
+
+	flowServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/__api/conversation":
+			writeTestJSON(t, w, map[string]any{"job_id": "job-parallel"})
+		case r.Method == http.MethodGet && r.URL.Path == "/__api/messages/job-parallel/stream":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w, "event: part\ndata: {\"status\":\"end\",\"part\":{\"part_kind\":\"tool-return\",\"tool_name\":\"lyria__generate_song\",\"content\":{\"clip_id_a\":\"clip-1\",\"clip_id_b\":\"clip-2\"}}}\n\nevent: final\ndata: {}\n\n")
+		case r.Method == http.MethodPost && r.URL.Path == "/__api/clips":
+			var reqBody struct {
+				ClipIDs []string `json:"clip_ids"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&reqBody)
+			clips := make([]map[string]any, 0, len(reqBody.ClipIDs))
+			for _, id := range reqBody.ClipIDs {
+				clips = append(clips, map[string]any{
+					"id":        id,
+					"title":     "Title " + id,
+					"audio_url": mediaServer.URL + "/" + id + ".mp3",
+					"image_url": mediaServer.URL + "/" + id + ".png",
+					"duration":  45.0,
+				})
+			}
+			writeTestJSON(t, w, map[string]any{"clips": clips})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(flowServer.Close)
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:              dir,
+		CacheDir:             filepath.Join(dir, "tmp"),
+		DatabaseDriver:       "sqlite",
+		DatabaseURL:          filepath.Join(dir, "gen.db"),
+		FlowMusicBaseURL:     flowServer.URL,
+		DefaultAdminUser:     "admin",
+		DefaultAdminPassword: "admin",
+		DefaultAPIKey:        "key",
+		UpstreamTimeout:      3 * time.Second,
+		GenerationTimeout:    5 * time.Second,
+		TokenRefreshInterval: time.Hour,
+		TokenRefreshLead:     time.Minute,
+	}
+	db, err := store.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("store.New() error = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	if err := db.EnsureDefaults(ctx); err != nil {
+		t.Fatalf("EnsureDefaults() error = %v", err)
+	}
+	if err := db.UpdateCacheConfig(ctx, domain.CacheConfig{
+		Enabled:     true,
+		StorageMode: "local",
+		BaseURL:     "https://cdn.example.test",
+	}); err != nil {
+		t.Fatalf("UpdateCacheConfig() error = %v", err)
+	}
+	accID, err := db.CreateAccount(ctx, domain.Account{
+		Email:        "early-release@example.test",
+		ProtocolMode: "bearer",
+		FlowBearer:   "flow-bearer",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	flowClient := NewFlowMusicClient(cfg)
+	accountSvc := NewAccountService(cfg, db, flowClient)
+	cache := storage.NewCache(cfg, db, mediaServer.Client())
+	t.Cleanup(cache.CloseIdleConnections)
+	genSvc := NewGenerationService(cfg, db, accountSvc, flowClient, cache)
+
+	type genResult struct {
+		resp GenerationOutput
+		err  error
+	}
+	done := make(chan genResult, 1)
+	go func() {
+		resp, err := genSvc.Generate(ctx, "upbeat city pop", "lyria-4")
+		done <- genResult{resp: resp, err: err}
+	}()
+
+	// Wait until all 4 assets (2 clips * 2 assets) have started downloading IN PARALLEL!
+	for i := 0; i < 4; i++ {
+		select {
+		case <-mediaStarted:
+		case <-time.After(2 * time.Second):
+			close(mediaRelease)
+			t.Fatalf("expected 4 parallel media downloads to start simultaneously, only saw %d", i)
+		}
+	}
+
+	// While media caching is still blocked, the 1-slot account MUST already be released!
+	reacquired, releaseAgain, err := accountSvc.AcquireLeaseExcluding(ctx, nil, 200*time.Millisecond)
+	if err != nil || reacquired.ID != accID {
+		close(mediaRelease)
+		t.Fatalf("account lease was NOT released before media caching: acc=%+v err=%v", reacquired, err)
+	}
+	releaseAgain()
+
+	// Unblock media caching and check clip order
+	close(mediaRelease)
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Generate() error = %v", res.err)
+	}
+	if len(res.resp.Clips) != 2 || res.resp.Clips[0].ID != "clip-1" || res.resp.Clips[1].ID != "clip-2" {
+		t.Fatalf("clips order not preserved: %+v", res.resp.Clips)
+	}
+	if !strings.HasPrefix(res.resp.Clips[0].Audio.URL, "https://cdn.example.test/tmp/") || !strings.HasPrefix(res.resp.Clips[1].Image.URL, "https://cdn.example.test/tmp/") {
+		t.Fatalf("expected cached media URLs: %+v", res.resp.Clips)
 	}
 }
 

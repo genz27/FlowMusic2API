@@ -11,9 +11,16 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func (s *Server) adminSecretKey() []byte {
+	if len(s.adminJWTSecretBytes) > 0 {
+		return s.adminJWTSecretBytes
+	}
+	return []byte(s.cfg.AdminJWTSecret)
+}
+
 func (s *Server) signAdminToken(username string, expires time.Time) string {
 	payload := strings.TrimSpace(username) + ":" + strconv.FormatInt(expires.Unix(), 10)
-	mac := hmac.New(sha256.New, []byte(s.cfg.AdminJWTSecret))
+	mac := hmac.New(sha256.New, s.adminSecretKey())
 	_, _ = mac.Write([]byte(payload))
 	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	return base64.RawURLEncoding.EncodeToString([]byte(payload + ":" + sig))
@@ -33,7 +40,7 @@ func (s *Server) verifyAdminToken(token string) bool {
 		return false
 	}
 	payload := parts[0] + ":" + parts[1]
-	mac := hmac.New(sha256.New, []byte(s.cfg.AdminJWTSecret))
+	mac := hmac.New(sha256.New, s.adminSecretKey())
 	_, _ = mac.Write([]byte(payload))
 	expected := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(expected), []byte(parts[2]))

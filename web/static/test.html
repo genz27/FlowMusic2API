@@ -2,49 +2,1838 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FlowMusic2API 模型测试</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F3F5F8">
+<title>FlowMusic2API 模型测试 - 创作工作台</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:"Microsoft YaHei",system-ui,sans-serif;background:#0f172a;color:#e5e7eb;min-height:100vh}.container{max-width:960px;margin:0 auto;padding:28px}h1{margin:0 0 8px;color:#93c5fd}.subtitle{margin:0 0 24px;color:#94a3b8}.card{background:#111827;border:1px solid #334155;border-radius:16px;padding:18px;margin-bottom:16px}.row{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;margin-bottom:12px}input,textarea,select{width:100%;border:1px solid #334155;border-radius:10px;background:#020617;color:#e5e7eb;padding:10px 12px}textarea{min-height:120px;resize:vertical}.actions{display:flex;gap:12px;flex-wrap:wrap}button{border:0;border-radius:10px;background:#2563eb;color:#fff;padding:10px 16px;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#334155}.log{white-space:pre-wrap;word-break:break-word;background:#020617;border:1px solid #334155;border-radius:12px;padding:14px;min-height:160px}.result{display:grid;gap:12px;margin-top:12px}.result audio,.result video{width:100%}.result video{max-height:420px;border-radius:12px;background:#000}.result a{color:#93c5fd}.pill{display:inline-flex;border:1px solid #334155;border-radius:999px;padding:3px 10px;color:#bfdbfe;font-size:12px}
+:root{
+  --bg:#F3F5F8;
+  --surface:#FFFFFF;
+  --surface-subtle:#F8FAFC;
+  --surface-hover:#F1F5F9;
+  --line:#E2E8F0;
+  --line-strong:#CBD5E1;
+  --text:#0F172A;
+  --text-2:#475569;
+  --text-3:#64748B;
+  --accent:#0F766E;
+  --accent-hover:#115E59;
+  --accent-soft:#F0FDFA;
+  --accent-bd:#99F6E4;
+  --accent-ring:rgba(15,118,110,.16);
+  --ok:#15803D;
+  --ok-bg:#F0FDF4;
+  --ok-bd:#BBF7D0;
+  --info:#0369A1;
+  --info-bg:#F0F9FF;
+  --info-bd:#BAE6FD;
+  --warn:#B45309;
+  --warn-bg:#FFFBEB;
+  --warn-bd:#FDE68A;
+  --err:#BE123C;
+  --err-bg:#FFF1F2;
+  --err-bd:#FECDD3;
+  --r-card:12px;
+  --r-ctrl:8px;
+  --shadow-sm:0 1px 2px rgba(15,23,42,.04);
+  --shadow-sheet:-12px 0 40px rgba(15,23,42,.12);
+  --font:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font-family:inherit;font-size:13px;color:var(--text)}
+button{touch-action:manipulation}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.ic{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.hidden{display:none!important}
+
+/* Shell */
+.app-shell{display:flex;min-height:100vh}
+.sidebar{
+  width:228px;flex-shrink:0;position:sticky;top:0;height:100vh;
+  background:var(--surface);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:14px 12px 72px;z-index:25;overflow-y:auto;
+}
+body.embedded .sidebar{height:auto;min-height:100vh;padding-bottom:72px}
+.sb-brand{display:flex;align-items:center;gap:10px;padding:4px 8px 13px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.logo-sq{width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14.5px;font-weight:650;letter-spacing:-.015em;line-height:1.2}
+.ver-tag{font-size:11px;color:var(--text-3);font-family:var(--mono);display:block}
+.sb-nav{display:flex;flex-direction:column;gap:2px}
+.sb-group{font-size:11px;font-weight:600;color:var(--text-3);padding:10px 10px 4px;letter-spacing:.03em}
+.sb-group:first-child{padding-top:2px}
+.nav-item{
+  width:100%;border:0;background:transparent;padding:8px 10px;border-radius:8px;
+  font-size:13px;font-weight:500;color:var(--text-2);cursor:pointer;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  transition:background-color .12s,color .12s;text-align:left;
+}
+.nav-item:hover{background:var(--surface-hover);color:var(--text)}
+.nav-item.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav-lhs{display:flex;align-items:center;gap:8px;min-width:0}
+.nav-cnt{
+  font-size:11px;font-family:var(--mono);padding:1px 7px;border-radius:99px;
+  background:var(--bg);color:var(--text-3);font-weight:600;font-variant-numeric:tabular-nums;
+}
+.nav-item.on .nav-cnt{background:#CCFBF1;color:var(--accent)}
+.sb-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:12px;display:flex;flex-direction:column;gap:6px}
+
+.main-area{flex:1;min-width:0;display:flex;flex-direction:column;padding-bottom:68px}
+.page-head{
+  position:sticky;top:0;z-index:20;min-height:54px;padding:10px 22px;
+  background:rgba(243,245,248,.88);backdrop-filter:saturate(180%) blur(16px);-webkit-backdrop-filter:saturate(180%) blur(16px);
+  border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+}
+.page-title{font-size:15.5px;font-weight:650;letter-spacing:-.015em;display:flex;align-items:center;gap:8px}
+.page-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wrap{padding:16px 22px 24px;width:100%;flex:1}
+
+/* Controls */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:31px;padding:0 12px;border-radius:var(--r-ctrl);
+  border:1px solid var(--line-strong);background:#fff;color:var(--text);
+  font-size:12.5px;font-weight:500;cursor:pointer;transition:background .12s,border-color .12s;white-space:nowrap;
+}
+.btn:hover{background:var(--surface-hover)}
+.btn:disabled{opacity:.48;cursor:not-allowed}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn-danger{color:var(--err);border-color:var(--err-bd)}
+.btn-danger:hover{background:var(--err-bg)}
+.btn-xs{height:25px;padding:0 9px;font-size:12px;border-radius:6px}
+.btn-lg{height:36px;padding:0 16px;font-size:13px;border-radius:9px}
+.seg{display:inline-flex;background:var(--surface-subtle);border:1px solid var(--line);padding:3px;border-radius:9px;gap:2px}
+.seg button{
+  border:0;background:transparent;padding:5px 11px;border-radius:6px;
+  font-size:12px;font-weight:500;color:var(--text-2);cursor:pointer;transition:all .14s;white-space:nowrap;
+}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600}
+
+.key-box{
+  display:flex;align-items:center;gap:6px;height:31px;padding:0 9px;
+  background:#fff;border:1px solid var(--line-strong);border-radius:8px;
+}
+.key-box input{border:0;outline:none;background:transparent;width:140px;font-family:var(--mono);font-size:12px}
+.key-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.live-pill{
+  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-family:var(--mono);
+  color:var(--text-2);padding:3px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--line);
+}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot-idle{background:#94A3B8}
+.dot-run{background:var(--accent)}
+.dot-ok{background:var(--ok)}
+.dot-warn{background:var(--warn)}
+.dot-err{background:var(--err)}
+@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.3}}
+.dot-pulse{animation:pulseDot 1.3s ease-in-out infinite}
+
+/* KPI Strip */
+.overview{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);
+  box-shadow:var(--shadow-sm);margin-bottom:14px;overflow:hidden;
+}
+.ov-top{display:grid;grid-template-columns:repeat(5,1fr)}
+.ov-cell{padding:11px 15px;border-right:1px solid var(--line)}
+.ov-cell:last-child{border-right:0}
+.ov-k{font-size:11.5px;color:var(--text-3);font-weight:500;display:flex;align-items:center;gap:6px}
+.ov-v{font-size:20px;font-weight:650;letter-spacing:-.025em;margin-top:2px;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.ov-s{font-size:11px;color:var(--text-3);margin-top:1px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Cards & Forms */
+.split-2{display:grid;grid-template-columns:1.05fr .95fr;gap:14px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:14px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.panel-head h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-.01em}
+.panel-pad{padding:16px}
+.fld{margin-bottom:12px}
+.fld label{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:5px;gap:8px}
+.fld label .hint{font-weight:400;color:var(--text-3);font-family:var(--mono);font-size:11px}
+.fld input,.fld textarea,.fld select{
+  width:100%;padding:8px 10px;border-radius:var(--r-ctrl);border:1px solid var(--line-strong);
+  background:#fff;outline:none;font-size:13px;transition:border-color .15s,box-shadow .15s;
+}
+.fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.fld textarea{font-family:var(--mono);font-size:12px;line-height:1.55;resize:vertical}
+.row-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.chk-row{display:flex;align-items:center;gap:8px;height:35px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--r-ctrl);background:#fff;cursor:pointer;user-select:none;font-size:12.5px}
+.chk-row input{width:auto;margin:0;accent-color:var(--accent)}
+
+/* Model selector pills */
+.model-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.m-card{
+  border:1px solid var(--line);background:var(--surface-subtle);border-radius:9px;padding:8px 10px;
+  cursor:pointer;text-align:left;transition:all .12s;
+}
+.m-card:hover{background:var(--surface-hover);border-color:var(--line-strong)}
+.m-card.on{background:var(--accent-soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.m-id{font-family:var(--mono);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.m-card.on .m-id{color:var(--accent)}
+.m-desc{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Stepper & Console */
+.stepper{display:flex;gap:4px;margin:8px 0 4px}
+.st-seg{flex:1;height:5px;border-radius:99px;background:var(--line);transition:background-color .2s}
+.st-seg.done{background:var(--ok)}
+.st-seg.active{background:var(--accent)}
+.st-seg.err{background:var(--err)}
+.st-labels{display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3);font-family:var(--mono)}
+.log-term{
+  background:#1C1C1E;color:#E5E5EA;border-radius:10px;padding:11px 13px;
+  font-family:var(--mono);font-size:11.5px;line-height:1.65;max-height:240px;overflow-y:auto;
+  white-space:pre-wrap;word-break:break-word;
+}
+.log-term .ts{color:#8E8E93;margin-right:7px}
+.log-term .ok{color:#4ADE80}
+.log-term .err{color:#FB7185}
+.log-term .hi{color:#5EEAD4}
+
+/* Track & Clip Cards */
+.clip-list{display:flex;flex-direction:column;gap:9px}
+.clip-card{
+  display:flex;gap:12px;padding:11px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface-subtle);transition:border-color .14s,background-color .14s;
+}
+.clip-card:hover{border-color:var(--line-strong);background:#fff}
+.clip-card.playing{border-color:var(--accent);background:var(--accent-soft)}
+.clip-thumb{width:56px;height:56px;border-radius:8px;object-fit:cover;background:#E2E8F0;flex-shrink:0;cursor:zoom-in;border:1px solid var(--line)}
+.clip-meta{min-width:0;flex:1}
+.clip-title{font-weight:650;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip-sub{font-family:var(--mono);font-size:11px;color:var(--text-3);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
+.clip-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.tag{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:5px;font-size:11px;font-family:var(--mono);border:1px solid var(--line);background:#fff;color:var(--text-2)}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok)}
+.tag.warn{background:var(--warn-bg);border-color:var(--warn-bd);color:var(--warn)}
+.tag.err{background:var(--err-bg);border-color:var(--err-bd);color:var(--err)}
+.tag.accent{background:var(--accent-soft);border-color:var(--accent-bd);color:var(--accent)}
+
+/* Region Timeline Bar */
+.timeline-bar{
+  position:relative;height:36px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--line);
+  margin:8px 0 12px;overflow:hidden;
+}
+.timeline-fill{
+  position:absolute;top:0;bottom:0;background:rgba(15,118,110,.22);border-left:2px solid var(--accent);border-right:2px solid var(--accent);
+}
+.timeline-ticks{
+  position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;
+  padding:0 10px;font-family:var(--mono);font-size:10.5px;color:var(--text-3);pointer-events:none;
+}
+
+/* Upload Dropzone */
+.dropzone{
+  border:1.5px dashed var(--line-strong);border-radius:10px;background:var(--surface-subtle);
+  padding:22px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background-color .15s;
+}
+.dropzone:hover,.dropzone.drag{border-color:var(--accent);background:var(--accent-soft)}
+
+/* Stem Mixer */
+.stem-row{
+  display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:10px;
+  padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-subtle);margin-bottom:8px;
+}
+.stem-name{font-weight:600;font-family:var(--mono);font-size:12px;text-transform:capitalize}
+
+/* Table */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:8px 12px;font-size:11.5px;font-weight:600;color:var(--text-3);border-bottom:1px solid var(--line);background:var(--surface-subtle);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--surface-hover)}
+
+/* Bottom Transport Deck */
+.deck{
+  position:fixed;left:0;right:0;bottom:0;height:60px;z-index:40;
+  background:rgba(255,255,255,.95);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:0 18px;
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+}
+.deck-track{display:flex;align-items:center;gap:10px;width:240px;min-width:0}
+.deck-cover{width:38px;height:38px;border-radius:7px;object-fit:cover;background:var(--surface-hover);border:1px solid var(--line);flex-shrink:0}
+.deck-mid{flex:1;max-width:520px;display:flex;align-items:center;gap:10px}
+.deck-play{
+  width:34px;height:34px;border-radius:99px;border:0;background:var(--accent);color:#fff;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.deck-play:hover{background:var(--accent-hover)}
+.deck-play:disabled{opacity:.4;cursor:not-allowed}
+.deck-range{flex:1;accent-color:var(--accent);cursor:pointer}
+.deck-time{font-family:var(--mono);font-size:11px;color:var(--text-3);min-width:74px;text-align:center}
+.deck-rhs{display:flex;align-items:center;gap:6px}
+
+/* Detail Sheet, Lightbox & Toasts */
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.26);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}
+.mask.open{opacity:1;pointer-events:auto}
+.sheet{
+  position:fixed;top:0;right:0;bottom:0;width:min(620px,96vw);z-index:60;
+  background:var(--surface);border-left:1px solid var(--line);box-shadow:var(--shadow-sheet);
+  display:flex;flex-direction:column;transform:translateX(102%);transition:transform .22s cubic-bezier(.22,1,.36,1);
+}
+.sheet.open{transform:translateX(0)}
+.sh-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sh-body{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.code-view{background:var(--surface-subtle);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:11.5px;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.84);z-index:80;display:none;align-items:center;justify-content:center;flex-direction:column;padding:24px;cursor:zoom-out}
+.lb.open{display:flex}
+.lb img{max-width:92vw;max-height:84vh;border-radius:10px;background:#fff}
+.toasts{position:fixed;bottom:72px;right:18px;z-index:90;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{background:#0F172A;color:#fff;padding:9px 14px;border-radius:9px;font-size:12.5px;box-shadow:0 8px 24px rgba(15,23,42,.2);max-width:360px}
+.toast.ok{background:#15803D}
+.toast.err{background:#BE123C}
+
+@media (max-width:980px){
+  .app-shell{flex-direction:column}
+  .sidebar{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
+  .sb-nav{flex-direction:row;flex-wrap:wrap;gap:4px}
+  .sb-group,.sb-foot{display:none}
+  .nav-item{width:auto;padding:6px 10px}
+  .ov-top{grid-template-columns:repeat(2,1fr)}
+  .split-2,.row-2,.row-3,.model-cards{grid-template-columns:1fr}
+  .deck-track{width:140px}
+  .deck-rhs .hide-sm{display:none}
+}
 </style>
 </head>
 <body>
-<div class="container">
-  <h1>FlowMusic2API 模型测试</h1>
-  <p class="subtitle">调用当前服务的 OpenAI 兼容接口，测试 FlowMusic 音乐生成。</p>
+<audio id="deckAudio" preload="metadata" class="hidden"></audio>
 
-  <div class="card">
-    <div class="row"><label>API Key</label><input type="password" id="apiKey" placeholder="输入 API Key"></div>
-    <div class="row"><label>Base URL</label><input id="baseUrl" value="http://localhost:8000"></div>
-    <div class="row"><label>模型</label><select id="modelSelect"><option value="lyria">lyria</option><option value="lyria-fast">lyria-fast</option><option value="lyria-pro">lyria-pro</option><option value="lyria-pro-fast">lyria-pro-fast</option></select></div>
-    <div class="row"><label>提示词</label><textarea id="promptInput">一首 90 年代城市流行风格的中文歌曲，温暖、怀旧，副歌旋律抓耳</textarea></div>
-    <div class="actions">
-      <button id="loadModelsBtn">加载模型</button>
-      <button id="generateBtn">生成音乐</button>
-      <button class="secondary" id="clearBtn">清空输出</button>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div>
+      <div class="sb-brand">
+        <div class="logo-sq"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <div style="min-width:0">
+          <div class="brand-name">FlowMusic Studio</div>
+          <span class="ver-tag">Lyria 4 Workbench</span>
+        </div>
+      </div>
+      <nav class="sb-nav">
+        <div class="sb-group">创作工作台</div>
+        <button class="nav-item on" data-ws="compose" onclick="setWorkspace('compose')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>作曲生成</span><span class="nav-cnt" id="cnt-compose">0</span></button>
+        <button class="nav-item" data-ws="edit" onclick="setWorkspace('edit')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>歌曲编辑台</span></button>
+        <button class="nav-item" data-ws="upload" onclick="setWorkspace('upload')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>上传与人声</span></button>
+        <button class="nav-item" data-ws="stems" onclick="setWorkspace('stems')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="17" r="2"/></svg>分轨与导出</span></button>
+        <button class="nav-item" data-ws="visual" onclick="setWorkspace('visual')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>封面与 MV</span></button>
+        <button class="nav-item" data-ws="realtime" onclick="setWorkspace('realtime')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>实时流式 WS</span><span class="nav-cnt" id="cnt-ws">OFF</span></button>
+
+        <div class="sb-group">资产与压测</div>
+        <button class="nav-item" data-ws="library" onclick="setWorkspace('library')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/></svg>账号曲库</span><span class="nav-cnt" id="cnt-lib">0</span></button>
+        <button class="nav-item" data-ws="bench" onclick="setWorkspace('bench')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>并发压测台</span></button>
+        <button class="nav-item" data-ws="safety" onclick="setWorkspace('safety')"><span class="nav-lhs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l7 3.5v5c0 4.5-3 8.1-7 9.5-4-1.4-7-5-7-9.5v-5L12 3z"/></svg>模型与安全</span></button>
+      </nav>
+    </div>
+    <div class="sb-foot" id="sbFoot">
+      <a class="btn btn-xs" href="/manage" style="justify-content:center">返回管理控制台</a>
+      <a class="btn btn-xs" href="/" style="justify-content:center">打开游客体验页</a>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="page-head">
+      <div class="page-title">
+        <span id="wsTitle">作曲生成工作台</span>
+        <span class="live-pill" id="globalPill"><span class="dot dot-ok" id="globalDot"></span><span id="globalStatus">就绪</span></span>
+      </div>
+      <div class="page-tools">
+        <div class="key-box" title="OpenAI / Studio 接口密钥">
+          <span style="font-size:11px;color:var(--text-3);font-family:var(--mono)">KEY</span>
+          <input id="apiKeyInput" type="password" placeholder="fm123456" onchange="saveApiKey()">
+        </div>
+        <button class="btn" onclick="loadModels(true)">同步模型</button>
+        <button class="btn" id="openFullBtn" style="display:none" onclick="window.open('/test','_blank')">独立窗口</button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <!-- KPI Overview Strip -->
+      <div class="overview">
+        <div class="ov-top">
+          <div class="ov-cell"><div class="ov-k">当前模型</div><div class="ov-v" id="kpiModel" style="font-size:16px">lyria-4</div><div class="ov-s" id="kpiModelDesc">Lyria 4 Flagship</div></div>
+          <div class="ov-cell"><div class="ov-k">可用模型</div><div class="ov-v" id="kpiModelCount">-</div><div class="ov-s" id="kpiUpstreamHint">点击同步上游</div></div>
+          <div class="ov-cell"><div class="ov-k">工作台作品</div><div class="ov-v" id="kpiTracks">0</div><div class="ov-s">会话 + 云端曲库</div></div>
+          <div class="ov-cell"><div class="ov-k">最近耗时</div><div class="ov-v" id="kpiLatency">-</div><div class="ov-s" id="kpiModeTag">direct / classic</div></div>
+          <div class="ov-cell"><div class="ov-k">实时 WS 通道</div><div class="ov-v" id="kpiWs">待机</div><div class="ov-s">RealTime & Voice</div></div>
+        </div>
+      </div>
+
+      <!-- 1. COMPOSE WORKSPACE -->
+      <section id="ws-compose" class="ws-panel">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head">
+              <h2>编曲控制台</h2>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <div class="seg" id="composeModeSeg">
+                  <button type="button" class="on" onclick="setComposeMode('direct',this)">直调 Tool-Call</button>
+                  <button type="button" onclick="setComposeMode('chat',this)">对话 Agent</button>
+                </div>
+                <div class="seg" id="composeProtoSeg">
+                  <button type="button" class="on" onclick="setComposeProto('classic',this)">Classic</button>
+                  <button type="button" onclick="setComposeProto('mono',this)">Mono</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel-pad">
+              <div class="fld">
+                <label>选择生成模型 <span class="hint">Lyria 4 支持 307s 完整编曲</span></label>
+                <div id="composeModelCards" class="model-cards"></div>
+              </div>
+              <div class="fld">
+                <label>风格与编曲提示词 <span class="hint">Sound Prompt / User Intent</span></label>
+                <textarea id="cPrompt" rows="3" placeholder="描述曲风、情绪、乐器、人声或氛围">90 年代东京城市流行（City Pop），温暖电钢琴、复古合成器与轻快放克贝斯，温柔女声，副歌抓耳</textarea>
+              </div>
+              <div class="row-2">
+                <div class="fld">
+                  <label>自定义标题 <span class="hint">可选</span></label>
+                  <input id="cTitle" placeholder="留空由模型自动拟题">
+                </div>
+                <div class="fld">
+                  <label>封面 Image ID <span class="hint">可选，可从「封面与 MV」生成</span></label>
+                  <input id="cImageId" placeholder="可选 image_id">
+                </div>
+              </div>
+              <div class="row-3">
+                <div class="fld">
+                  <label>BPM <span class="hint">直调</span></label>
+                  <input id="cBpm" type="number" min="0" max="240" placeholder="如 108">
+                </div>
+                <div class="fld">
+                  <label>时长 (秒) <span class="hint">≤ 307</span></label>
+                  <input id="cDuration" type="number" min="0" max="307" placeholder="如 120">
+                </div>
+                <div class="fld">
+                  <label>Seed <span class="hint">固定种子</span></label>
+                  <input id="cSeed" type="number" placeholder="随机">
+                </div>
+              </div>
+              <div class="row-2" style="margin-bottom:12px">
+                <label class="chk-row"><input type="checkbox" id="cInstrumental"><span>纯音乐（Instrumental，无人声）</span></label>
+                <label class="chk-row"><input type="checkbox" id="cStream" checked><span>SSE 实时流式进度推送</span></label>
+              </div>
+              <div class="fld">
+                <label>自定义歌词 <span class="hint">支持 [Verse] / [Chorus] 结构标签，留空自动写词</span></label>
+                <textarea id="cLyrics" rows="4" placeholder="[Verse 1]&#10;霓虹映在雨后的玻璃窗...&#10;&#10;[Chorus]&#10;今夜的旋律随风轻轻唱..."></textarea>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-primary btn-lg" id="btnCompose" style="flex:1" onclick="runCompose()">开始生成音乐</button>
+                <button class="btn btn-danger btn-lg hidden" id="btnComposeStop" onclick="abortCompose()">中止生成</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="card">
+              <div class="panel-head">
+                <h2>生成进度与遥测终端</h2>
+                <span class="tag accent" id="cStageTag">idle</span>
+              </div>
+              <div class="panel-pad">
+                <div class="stepper" id="cStepper">
+                  <div class="st-seg"></div><div class="st-seg"></div><div class="st-seg"></div><div class="st-seg"></div><div class="st-seg"></div>
+                </div>
+                <div class="st-labels"><span>租约</span><span>方案</span><span>生成</span><span>缓存</span><span>完成</span></div>
+                <div class="log-term" id="cConsole" style="margin-top:10px">等待提交生成任务...</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="panel-head">
+                <h2>最新生成音轨</h2>
+                <span class="tag" id="cClipCount">0 首</span>
+              </div>
+              <div class="panel-pad">
+                <div id="cOutputList" class="clip-list">
+                  <div style="text-align:center;color:var(--text-3);padding:26px 10px;font-size:12.5px">生成的音频、WAV、封面与歌词会在此实时呈现，支持一键发往编辑/分轨/MV。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. EDIT STUDIO WORKSPACE -->
+      <section id="ws-edit" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head">
+              <h2>Lyria 4 歌曲编辑台</h2>
+              <div class="seg">
+                <button type="button" class="on" onclick="setEditMode('extend',this)">续写 Extend</button>
+                <button type="button" onclick="setEditMode('replace',this)">局部重绘 Inpaint</button>
+                <button type="button" onclick="setEditMode('cover',this)">翻唱 Cover</button>
+              </div>
+            </div>
+            <div class="panel-pad">
+              <div class="fld">
+                <label>源歌曲 Clip ID <span class="hint">可从曲库/上传页一键带入</span></label>
+                <div style="display:flex;gap:6px">
+                  <input id="eClipId" placeholder="输入或粘贴 clip_id">
+                  <button class="btn" type="button" onclick="fillLatestClip('eClipId')">用当前播放</button>
+                </div>
+              </div>
+              <div id="eRegionBox">
+                <div class="row-3">
+                  <div class="fld"><label>曲目总时长(s)</label><input id="eClipDur" type="number" value="120" oninput="updateTimelineBar()"></div>
+                  <div class="fld"><label id="eStartLabel">续写起点(s)</label><input id="eStartS" type="number" step="0.5" value="118" oninput="updateTimelineBar()"></div>
+                  <div class="fld"><label id="eEndLabel">续写长度(s)</label><input id="eEndS" type="number" step="0.5" value="30" oninput="updateTimelineBar()"></div>
+                </div>
+                <div class="timeline-bar">
+                  <div class="timeline-fill" id="eTimelineFill" style="left:75%;width:25%"></div>
+                  <div class="timeline-ticks"><span>0s</span><span id="eTimelineLabel">选区: 118s → 148s</span><span id="eTimelineMax">148s</span></div>
+                </div>
+              </div>
+              <div class="fld">
+                <label><span>提示词强度 (Prompt Strength)</span><span class="hint" id="eStrengthVal">1.00</span></label>
+                <input id="eStrength" type="range" min="0.05" max="1.0" step="0.05" value="1.0" style="padding:0;border:0;accent-color:var(--accent)" oninput="document.getElementById('eStrengthVal').textContent=Number(this.value).toFixed(2)">
+              </div>
+              <div class="fld">
+                <label>目标风格描述 / 翻唱提示词</label>
+                <textarea id="ePrompt" rows="3" placeholder="例如：转为爵士钢琴四重奏版本，加入萨克斯独奏"></textarea>
+              </div>
+              <div class="row-2">
+                <div class="fld"><label>新标题 <span class="hint">可选</span></label><input id="eTitle" placeholder="可选"></div>
+                <div class="fld"><label>编辑指令 <span class="hint">instruction</span></label><input id="eInstruction" placeholder="如：副歌鼓点更紧凑"></div>
+              </div>
+              <div class="fld">
+                <label>修改后歌词 <span class="hint">可选</span></label>
+                <textarea id="eLyrics" rows="3" placeholder="留空沿用原歌词或由 Lyria 4 续写"></textarea>
+              </div>
+              <button class="btn btn-primary btn-lg" id="btnEditRun" style="width:100%" onclick="runEdit()">提交歌曲编辑任务</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>编辑流式日志与输出</h2><span class="tag" id="eStatusTag">就绪</span></div>
+            <div class="panel-pad">
+              <div class="log-term" id="eConsole">等待提交编辑任务（支持续写、局部替换、翻唱改风格）...</div>
+              <div id="eOutputList" class="clip-list" style="margin-top:12px"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. UPLOAD & VOCAL WORKSPACE -->
+      <section id="ws-upload" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head"><h2>音频上传与版权/人声检测</h2><span class="tag accent">≤ 60MB / 307s</span></div>
+            <div class="panel-pad">
+              <div class="dropzone" id="uDropzone" onclick="document.getElementById('uFileInput').click()">
+                <div style="font-weight:600;margin-bottom:4px">点击或拖拽音频文件到此处</div>
+                <div style="font-size:12px;color:var(--text-3)">支持 MP3 / WAV / M4A / FLAC，自动执行上传 + 版权 CID 与人声合规审核 + 确认入库</div>
+                <input id="uFileInput" type="file" accept="audio/*" class="hidden" onchange="onAudioFilePick(this.files[0])">
+              </div>
+              <div id="uFileInfo" style="margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--text-2)">未选择文件</div>
+              <div style="display:flex;gap:8px;margin-top:12px">
+                <button class="btn btn-primary" id="btnUploadAudio" disabled onclick="runUploadAudio()">上传并审核确认</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>人声处理 &amp; Vocal-to-Track 工具</h2><span class="tag" id="uClipBadge">未上传</span></div>
+            <div class="panel-pad">
+              <div class="fld">
+                <label>目标 Clip ID</label>
+                <div style="display:flex;gap:6px">
+                  <input id="uClipId" placeholder="上传后自动填入，或手动粘贴 clip_id">
+                  <button class="btn" type="button" onclick="fillLatestClip('uClipId')">用当前播放</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+                <button class="btn" onclick="runRemoveVocals()">一键去除人声 (Remove Vocals)</button>
+                <button class="btn" onclick="runTranscribe()">音频转写歌词 (Transcription)</button>
+                <button class="btn btn-primary" onclick="sendClipToEdit(document.getElementById('uClipId').value,'cover')">送入编辑台编曲 (Vocal-to-Track)</button>
+              </div>
+              <div class="log-term" id="uConsole">上传音频并完成审核后，可在此去除人声、转写歌词或直接用于 Lyria 4 翻唱/编曲。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. STEMS & EXPORT WORKSPACE -->
+      <section id="ws-stems" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head"><h2>Stem 多轨分离与混音台</h2><span class="tag accent">GET /stems/clip/{id}</span></div>
+            <div class="panel-pad">
+              <div class="fld">
+                <label>歌曲 Clip ID</label>
+                <div style="display:flex;gap:6px">
+                  <input id="sClipId" placeholder="输入 clip_id 提取人声/鼓/贝斯/伴奏分轨">
+                  <button class="btn" type="button" onclick="fillLatestClip('sClipId')">用当前播放</button>
+                  <button class="btn btn-primary" id="btnSplitStems" onclick="runSplitStems()">提取分轨</button>
+                </div>
+              </div>
+              <div id="stemControls" class="hidden" style="display:flex;gap:8px;margin-bottom:10px">
+                <button class="btn btn-primary btn-xs" onclick="playAllStems()">同步播放全部轨</button>
+                <button class="btn btn-xs" onclick="pauseAllStems()">全部暂停</button>
+                <button class="btn btn-xs" onclick="resetStemsTime()">归零重播</button>
+              </div>
+              <div id="stemList"><div style="color:var(--text-3);font-size:12.5px;padding:18px 0;text-align:center">点击「提取分轨」后将并行解码并缓存各音轨，可实时独立开关与调节音量。</div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>多格式原生导出 &amp; 歌词时间戳</h2></div>
+            <div class="panel-pad">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+                <button class="btn btn-primary" onclick="downloadClipFormat('mp3')">导出 MP3</button>
+                <button class="btn" onclick="downloadClipFormat('wav')">导出无损 WAV</button>
+                <button class="btn" onclick="downloadClipFormat('m4a')">导出 M4A</button>
+                <button class="btn" onclick="runLyricsTimestamps()">获取歌词时间戳</button>
+              </div>
+              <div class="log-term" id="sConsole">选择 Clip ID 后可直接流式下载 MP3 / WAV / M4A，或调用 songs__get_lyrics_timestamps 获取逐句歌词时间轴。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. VISUAL & MV WORKSPACE -->
+      <section id="ws-visual" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head"><h2>封面生图 (Cover Studio)</h2><span class="tag accent">POST /v1/images/generations</span></div>
+            <div class="panel-pad">
+              <div class="fld">
+                <label>封面画面提示词</label>
+                <textarea id="vImgPrompt" rows="3">雨夜霓虹下的复古合成器与黑胶唱片，赛博朋克胶片质感，高对比光影</textarea>
+              </div>
+              <button class="btn btn-primary" id="btnGenCover" onclick="runGenCover()">生成专辑封面</button>
+              <div id="vCoverResult" style="margin-top:14px"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2>AI 视频与 MV (Veo 3.1 Fast)</h2>
+              <button class="btn btn-xs" onclick="loadVideoQuota()">查询视频配额</button>
+            </div>
+            <div class="panel-pad">
+              <div class="seg" style="margin-bottom:12px">
+                <button type="button" class="on" onclick="setVideoTab('veo',this)">图生视频 (Veo 3.1)</button>
+                <button type="button" onclick="setVideoTab('clip',this)">歌曲 MV 导出</button>
+              </div>
+              <div id="vPaneVeo">
+                <div class="fld"><label>封面 Image ID <span class="hint">可选，点击左侧生成自动填入</span></label><input id="vImageId" placeholder="image_id"></div>
+                <div class="fld"><label>视频动态提示词</label><textarea id="vPrompt" rows="2">镜头缓缓推近发光的复古合成器键盘，雨滴滑落窗面，电影感慢动作</textarea></div>
+                <button class="btn btn-primary" id="btnGenVideo" onclick="runGenVideo()">生成 Veo 视频并轮询</button>
+              </div>
+              <div id="vPaneClip" class="hidden">
+                <div class="fld">
+                  <label>歌曲 Clip ID</label>
+                  <div style="display:flex;gap:6px">
+                    <input id="vClipId" placeholder="输入 clip_id">
+                    <button class="btn" type="button" onclick="fillLatestClip('vClipId')">用当前播放</button>
+                  </div>
+                </div>
+                <button class="btn btn-primary" id="btnGenClipVideo" onclick="runGenClipVideo()">渲染歌曲 MV</button>
+              </div>
+              <div id="vVideoOut" style="margin-top:12px"></div>
+              <div class="log-term" id="vConsole" style="margin-top:10px">等待视频或配额查询任务...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. REALTIME WEBSOCKET WORKSPACE -->
+      <section id="ws-realtime" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head">
+              <h2>实时 WebSocket 控制面板</h2>
+              <div class="seg">
+                <button type="button" class="on" onclick="setRtMode('music',this)">Lyria RealTime</button>
+                <button type="button" onclick="setRtMode('voice',this)">Voice Producer</button>
+              </div>
+            </div>
+            <div class="panel-pad">
+              <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="btnWsConnect" onclick="wsConnect()">连接上游 WS</button>
+                <button class="btn btn-danger" id="btnWsDisconnect" disabled onclick="wsDisconnect()">断开连接</button>
+                <span class="tag" id="wsStateTag">未连接</span>
+              </div>
+
+              <div id="rtMusicControls">
+                <div class="fld">
+                  <label>实时提示词 1 <span class="hint" id="rtW1Lbl">权重 1.0</span></label>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <input id="rtP1" value="dreamy analog synthwave pads">
+                    <input id="rtW1" type="range" min="0" max="2" step="0.1" value="1.0" style="width:110px;padding:0;border:0;accent-color:var(--accent)" oninput="document.getElementById('rtW1Lbl').textContent='权重 '+this.value">
+                  </div>
+                </div>
+                <div class="fld">
+                  <label>实时提示词 2 <span class="hint" id="rtW2Lbl">权重 0.5</span></label>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <input id="rtP2" value="lo-fi hip hop drums, warm vinyl crackle">
+                    <input id="rtW2" type="range" min="0" max="2" step="0.1" value="0.5" style="width:110px;padding:0;border:0;accent-color:var(--accent)" oninput="document.getElementById('rtW2Lbl').textContent='权重 '+this.value">
+                  </div>
+                </div>
+                <div class="row-3">
+                  <div class="fld"><label>BPM</label><input id="rtBpm" type="number" value="105"></div>
+                  <div class="fld"><label>密度 Density (0-1)</label><input id="rtDensity" type="number" step="0.1" min="0" max="1" value="0.6"></div>
+                  <div class="fld"><label>明亮度 Brightness</label><input id="rtBright" type="number" step="0.1" min="0" max="1" value="0.6"></div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="btn btn-primary btn-xs" onclick="wsSendPrompts()">下发 setPrompts</button>
+                  <button class="btn btn-xs" onclick="wsSendConfig()">下发 setConfig</button>
+                  <button class="btn btn-xs" onclick="wsSendCmd('play')">Play</button>
+                  <button class="btn btn-xs" onclick="wsSendCmd('pause')">Pause</button>
+                  <button class="btn btn-xs" onclick="wsSendCmd('stop')">Stop</button>
+                  <button class="btn btn-xs" onclick="wsSendRaw({type:'pull'})">Pull</button>
+                </div>
+              </div>
+
+              <div id="rtVoiceControls" class="hidden">
+                <div class="fld"><label>可选会话 Conversation ID</label><input id="rtConvId" placeholder="留空自动创建语音会话"></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn btn-primary" id="btnMicStart" onclick="startVoiceMic()">开启 16kHz 麦克风对话</button>
+                  <button class="btn btn-danger" id="btnMicStop" disabled onclick="stopVoiceMic()">停止麦克风</button>
+                  <button class="btn" onclick="wsSendRaw({type:'interrupt'})">打断播报 (Interrupt)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>实时帧监视器</h2><button class="btn btn-xs" onclick="document.getElementById('wsConsole').textContent=''">清空</button></div>
+            <div class="panel-pad">
+              <div class="log-term" id="wsConsole" style="max-height:360px">点击「连接上游 WS」将通过服务端租用账号并自动完成 Supabase JWT 鉴权握手。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. LIBRARY WORKSPACE -->
+      <section id="ws-library" class="ws-panel hidden">
+        <div class="card">
+          <div class="panel-head">
+            <h2>账号云端曲库 &amp; 本次生成记录</h2>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="libSearch" placeholder="搜索标题 / Clip ID..." style="height:30px;padding:0 10px;border:1px solid var(--line-strong);border-radius:7px;width:200px" oninput="renderLibrary()">
+              <button class="btn btn-primary" onclick="loadCloudLibrary()">拉取云端曲库</button>
+            </div>
+          </div>
+          <div class="panel-pad">
+            <div id="libList" class="clip-list"><div style="text-align:center;color:var(--text-3);padding:30px">点击「拉取云端曲库」或先生成一首歌曲。</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. CONCURRENT BENCHMARK WORKSPACE -->
+      <section id="ws-bench" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head"><h2>并发压力测试配置</h2></div>
+            <div class="panel-pad">
+              <div class="row-2">
+                <div class="fld"><label>测试模型</label><select id="bModel"></select></div>
+                <div class="fld"><label>执行模式</label><select id="bMode"><option value="chat">对话 Agent (Chat)</option><option value="direct">直调 Tool-Call</option></select></div>
+              </div>
+              <div class="row-2">
+                <div class="fld"><label>并发数</label><input id="bConc" type="number" min="1" max="100" value="4"></div>
+                <div class="fld"><label>总请求数</label><input id="bTotal" type="number" min="1" max="500" value="8"></div>
+              </div>
+              <div class="fld"><label>压测提示词</label><textarea id="bPrompt" rows="3">一首轻快的复古合成波器乐，110 bpm</textarea></div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-primary" id="btnBenchStart" style="flex:1" onclick="runBench()">开始并发压测</button>
+                <button class="btn btn-danger hidden" id="btnBenchStop" onclick="stopBench()">停止</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>压测实时指标</h2><span class="tag" id="bStatus">待机</span></div>
+            <div class="panel-pad">
+              <div class="row-2" style="margin-bottom:12px">
+                <div style="padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-subtle)"><div style="font-size:11px;color:var(--text-3)">成功 / 失败</div><div style="font-size:20px;font-weight:700;font-family:var(--mono)"><span id="bOk" style="color:var(--ok)">0</span> / <span id="bFail" style="color:var(--err)">0</span></div></div>
+                <div style="padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-subtle)"><div style="font-size:11px;color:var(--text-3)">平均耗时 / 总耗时</div><div style="font-size:20px;font-weight:700;font-family:var(--mono)" id="bTime">-</div></div>
+              </div>
+              <div class="tbl-wrap" style="max-height:260px;overflow-y:auto">
+                <table><thead><tr><th>#</th><th>状态</th><th>耗时</th><th>详情</th></tr></thead><tbody id="bTable"></tbody></table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. UPSTREAM MODELS & SAFETY SETTINGS -->
+      <section id="ws-safety" class="ws-panel hidden">
+        <div class="split-2">
+          <div class="card">
+            <div class="panel-head"><h2>上游动态模型清单 (/__api/models)</h2><button class="btn btn-xs" onclick="loadUpstreamModels(true)">强制刷新</button></div>
+            <div class="panel-pad">
+              <div class="tbl-wrap">
+                <table><thead><tr><th>模型</th><th>默认</th><th>上传时长</th><th>上传体积</th></tr></thead><tbody id="upModelTable"><tr><td colspan="4" style="text-align:center;color:var(--text-3)">点击「强制刷新」查询实时上游模型</td></tr></tbody></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head"><h2>上游账号安全与水印设置</h2><button class="btn btn-xs" onclick="loadSafetySettings()">读取设置</button></div>
+            <div class="panel-pad">
+              <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+                <label class="chk-row"><input type="checkbox" id="setWatermark"><span>启用 SynthID 音频水印 (enable_watermark)</span></label>
+                <label class="chk-row"><input type="checkbox" id="setSafeMode"><span>启用内容安全模式 (safe_mode)</span></label>
+              </div>
+              <button class="btn btn-primary" onclick="saveSafetySettings()">保存上游设置</button>
+              <div class="log-term" id="safetyConsole" style="margin-top:12px">点击「读取设置」从 FlowMusic 获取当前账号的水印与安全模式开关。</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
+</div>
 
-  <div class="card">
-    <div class="pill" id="statusText">等待中</div>
-    <div class="log" id="outputLog">准备就绪。</div>
-    <div class="result" id="outputResult"></div>
+<!-- Persistent Bottom Transport Deck -->
+<div class="deck">
+  <div class="deck-track">
+    <img id="deckCover" class="deck-cover" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23E2E8F0'/%3E%3C/svg%3E" alt="">
+    <div style="min-width:0">
+      <div id="deckTitle" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">未加载音轨</div>
+      <div id="deckId" style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">选择或生成任意歌曲试听</div>
+    </div>
+  </div>
+  <div class="deck-mid">
+    <button class="deck-play" id="deckPlayBtn" disabled onclick="toggleDeckPlay()">▶</button>
+    <input class="deck-range" id="deckSeek" type="range" min="0" max="1" step="0.001" value="0">
+    <span class="deck-time" id="deckTime">0:00 / 0:00</span>
+  </div>
+  <div class="deck-rhs">
+    <input id="deckVol" type="range" min="0" max="1" step="0.05" value="0.85" style="width:74px;accent-color:var(--accent)" title="音量">
+    <button class="btn btn-xs hide-sm" onclick="deckQuickAction('edit')">编辑</button>
+    <button class="btn btn-xs hide-sm" onclick="deckQuickAction('stems')">分轨</button>
+    <button class="btn btn-xs hide-sm" onclick="deckQuickAction('detail')">详情</button>
   </div>
 </div>
+
+<!-- Slide-over Detail Sheet -->
+<div class="mask" id="mask" onclick="closeSheet()"></div>
+<aside class="sheet" id="sheet">
+  <div class="sh-head">
+    <div><div id="shTitle" style="font-size:15px;font-weight:650">音轨详情</div><div id="shSub" style="font-family:var(--mono);font-size:11px;color:var(--text-3)"></div></div>
+    <button class="btn btn-xs" onclick="closeSheet()">关闭</button>
+  </div>
+  <div class="sh-body" id="shBody"></div>
+</aside>
+
+<div class="lb" id="lb" onclick="this.classList.remove('open')"><img id="lbImg" src="" alt=""></div>
+<div class="toasts" id="toasts"></div>
+
 <script>
-const $=id=>document.getElementById(id);
-function log(text){$('outputLog').textContent+=(($('outputLog').textContent==='准备就绪。')?'':'\n')+text}
-function apiBase(){return ($('baseUrl').value||'').replace(/\/+$/,'')}
-function headers(){return {Authorization:`Bearer ${$('apiKey').value.trim()}`,'Content-Type':'application/json'}}
-function setBusy(busy){$('generateBtn').disabled=busy;$('loadModelsBtn').disabled=busy;$('statusText').textContent=busy?'请求中':'等待中'}
-function escapeHtml(text){return String(text).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
-function isAudio(url){return /(\.mp3|\.wav|\.m4a|\.aac|\.ogg|\.flac)(\?|$)/i.test(url)||url.includes('/audio/')}
-function isVideo(url){return /(\.mp4|\.webm|\.mov|\.m3u8|\.avi)(\?|$)/i.test(url)||url.includes('/video/')}
-function normalizeResultUrl(url){const text=String(url||'').trim();if(!text)return'';if(text.startsWith('/tmp/'))return `${apiBase()}${text}`;return text}
-function render(content){const box=$('outputResult');box.innerHTML='';const urls=[...String(content||'').matchAll(/(?:https?:\/\/|\/tmp\/)[^\s)<>"']+/g)].map(m=>normalizeResultUrl(m[0]));urls.forEach(url=>{const safe=escapeHtml(url);if(isAudio(url)){box.insertAdjacentHTML('beforeend',`<audio controls src="${safe}"></audio>`)}else if(isVideo(url)){box.insertAdjacentHTML('beforeend',`<video controls src="${safe}"></video><a href="${safe}" target="_blank">${safe}</a>`)}else{box.insertAdjacentHTML('beforeend',`<a href="${safe}" target="_blank">${safe}</a>`)}});if(!urls.length&&content)box.textContent=content}
-async function loadModels(){setBusy(true);try{const resp=await fetch(`${apiBase()}/v1/models`,{headers:headers()});if(!resp.ok)throw new Error(`HTTP ${resp.status}`);const data=await resp.json();const models=Array.isArray(data.data)?data.data:[];$('modelSelect').innerHTML=models.map(m=>`<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)}</option>`).join('')||$('modelSelect').innerHTML;log(`已加载 ${models.length} 个模型`)}catch(e){log(`加载模型失败: ${e.message}`)}finally{setBusy(false)}}
-async function generate(){if(!$('apiKey').value.trim())return alert('请先填写 API Key');setBusy(true);$('outputLog').textContent='开始生成...';$('outputResult').innerHTML='';try{const resp=await fetch(`${apiBase()}/v1/chat/completions`,{method:'POST',headers:headers(),body:JSON.stringify({model:$('modelSelect').value,messages:[{role:'user',content:$('promptInput').value.trim()}],stream:true})});if(!resp.ok)throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);const reader=resp.body.getReader();const decoder=new TextDecoder();let buffer='',content='';while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop()||'';for(const line of lines){if(!line.startsWith('data: '))continue;const raw=line.slice(6).trim();if(!raw||raw==='[DONE]')continue;const data=JSON.parse(raw);const delta=data.choices&&data.choices[0]&&data.choices[0].delta||{};const progress=delta.reasoning_content||'';const chunk=delta.content||'';if(progress)log(progress);if(chunk){content+=chunk;log(chunk)}}}render(content);$('statusText').textContent='完成'}catch(e){log(`生成失败: ${e.message}`);$('statusText').textContent='失败'}finally{setBusy(false)}}
-$('loadModelsBtn').onclick=loadModels;$('generateBtn').onclick=generate;$('clearBtn').onclick=()=>{$('outputLog').textContent='准备就绪。';$('outputResult').innerHTML='';$('statusText').textContent='等待中'};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isEmbedded = new URLSearchParams(location.search).get('embed') === '1';
+
+const ST = {
+  ws: 'compose',
+  apiKey: localStorage.getItem('flowmusic_studio_key') || '',
+  models: [],
+  selectedModel: 'lyria-4',
+  composeMode: 'direct',
+  composeProto: 'classic',
+  editMode: 'extend',
+  rtMode: 'music',
+  tracks: [],
+  currentTrack: null,
+  composeCtrl: null,
+  benchAbort: false,
+  uploadFile: null,
+  stemAudios: [],
+  wsConn: null,
+  audioCtx: null,
+  nextPlayTime: 0,
+  micStream: null,
+  micNode: null
+};
+
+const WS_TITLES = {
+  compose: '作曲生成工作台',
+  edit: 'Lyria 4 歌曲编辑台',
+  upload: '音频上传与人声处理',
+  stems: 'Stem 分轨与多格式导出',
+  visual: '封面生图与 Veo 3.1 视频',
+  realtime: 'Lyria RealTime / Voice 实时流',
+  library: '账号曲库与作品管理',
+  bench: '并发压力测试台',
+  safety: '上游模型同步与安全设置'
+};
+
+function toast(msg, type = '') {
+  const el = document.createElement('div');
+  el.className = 'toast' + (type ? ' ' + type : '');
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 2800);
+}
+
+function apiHeaders(extra = {}) {
+  const k = ($('apiKeyInput').value || ST.apiKey || '').trim();
+  const h = { ...extra };
+  if (k) h['Authorization'] = 'Bearer ' + k;
+  return h;
+}
+
+function saveApiKey() {
+  ST.apiKey = $('apiKeyInput').value.trim();
+  if (ST.apiKey) localStorage.setItem('flowmusic_studio_key', ST.apiKey);
+}
+
+function normUrl(u) {
+  u = String(u || '').trim();
+  return u.startsWith('/tmp/') ? location.origin + u : u;
+}
+
+function setGlobalStatus(text, state = 'ok') {
+  $('globalStatus').textContent = text;
+  $('globalDot').className = 'dot ' + (state === 'run' ? 'dot-run dot-pulse' : state === 'err' ? 'dot-err' : 'dot-ok');
+}
+
+function appendLog(elId, msg, cls = '') {
+  const box = $(elId);
+  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const line = document.createElement('div');
+  line.innerHTML = `<span class="ts">[${ts}]</span><span class="${cls}">${esc(msg)}</span>`;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function setWorkspace(name) {
+  ST.ws = name;
+  $('wsTitle').textContent = WS_TITLES[name] || '创作工作台';
+  document.querySelectorAll('.nav-item[data-ws]').forEach((b) => b.classList.toggle('on', b.dataset.ws === name));
+  document.querySelectorAll('.ws-panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'ws-' + name));
+  if (name === 'library') renderLibrary();
+  if (name === 'safety') loadUpstreamModels(false);
+}
+
+async function initKeyFromAdminIfAvailable() {
+  const adminToken = localStorage.getItem('adminToken');
+  if (!adminToken) return;
+  try {
+    const r = await fetch('/api/admin/config', { headers: { Authorization: 'Bearer ' + adminToken } });
+    if (!r.ok) return;
+    const d = await r.json();
+    const key = d?.config?.api_key || d?.api_key || '';
+    if (key) {
+      ST.apiKey = key;
+      $('apiKeyInput').value = key;
+      localStorage.setItem('flowmusic_studio_key', key);
+    }
+  } catch (_) {}
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.data && ev.data.type === 'FLOWMUSIC_SYNC_CONFIG' && ev.data.apiKey) {
+    ST.apiKey = ev.data.apiKey;
+    $('apiKeyInput').value = ev.data.apiKey;
+    localStorage.setItem('flowmusic_studio_key', ev.data.apiKey);
+    loadModels(false);
+  }
+});
+
+/* Models */
+async function loadModels(showToast = false) {
+  try {
+    const r = await fetch('/v1/models');
+    const d = await r.json();
+    const list = Array.isArray(d.data) ? d.data : [];
+    ST.models = list.length ? list : [
+      { id: 'lyria-4', description: 'Latest flagship model (Lyria 4, 307s)' },
+      { id: 'lyria-4-fast', description: 'Lyria 4 fast orchestration' },
+      { id: 'lyria', description: 'Lyria 3.5 flagship' },
+      { id: 'lyria-pro', description: 'Lyria 3 Pro' }
+    ];
+    if (!ST.models.some((m) => m.id === ST.selectedModel)) ST.selectedModel = ST.models[0].id;
+    $('kpiModelCount').textContent = String(ST.models.length);
+    renderModelSelectors();
+    if (showToast) toast('已同步 ' + ST.models.length + ' 个模型', 'ok');
+  } catch (e) {
+    if (showToast) toast('加载模型失败: ' + e.message, 'err');
+  }
+}
+
+function renderModelSelectors() {
+  $('composeModelCards').innerHTML = ST.models.map((m) => {
+    const badge = m.id.startsWith('lyria-4') ? '<span class="tag accent">NEW</span>' : '';
+    return `<button type="button" class="m-card ${m.id === ST.selectedModel ? 'on' : ''}" onclick="pickModel('${esc(m.id)}')"><div class="m-id"><span>${esc(m.id)}</span>${badge}</div><div class="m-desc">${esc(m.description || m.name || '')}</div></button>`;
+  }).join('');
+  $('bModel').innerHTML = ST.models.map((m) => `<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('');
+  const cur = ST.models.find((m) => m.id === ST.selectedModel) || {};
+  $('kpiModel').textContent = ST.selectedModel;
+  $('kpiModelDesc').textContent = cur.description || cur.name || 'FlowMusic';
+}
+
+function pickModel(id) {
+  ST.selectedModel = id;
+  renderModelSelectors();
+}
+
+function setComposeMode(mode, btn) {
+  ST.composeMode = mode;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+  btn.classList.add('on');
+  $('kpiModeTag').textContent = ST.composeMode + ' / ' + ST.composeProto;
+}
+
+function setComposeProto(proto, btn) {
+  ST.composeProto = proto;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+  btn.classList.add('on');
+  $('kpiModeTag').textContent = ST.composeMode + ' / ' + ST.composeProto;
+}
+
+function updateStepper(pct, isErr = false) {
+  const segs = $('cStepper').querySelectorAll('.st-seg');
+  const idx = pct >= 100 ? 5 : pct >= 75 ? 4 : pct >= 35 ? 3 : pct >= 15 ? 2 : pct > 0 ? 1 : 0;
+  segs.forEach((s, i) => {
+    s.className = 'st-seg';
+    if (isErr && i === Math.max(0, idx - 1)) s.classList.add('err');
+    else if (i < idx) s.classList.add('done');
+    else if (i === idx && pct > 0 && pct < 100) s.classList.add('active');
+  });
+}
+
+function normalizeClipObj(c, modelUsed) {
+  const audio = normUrl(c?.audio?.url || c?.audio_url || c?.url || '');
+  const wav = normUrl(c?.wav?.url || c?.wav_url || '');
+  const image = normUrl(c?.image?.url || c?.image_url || '');
+  const video = normUrl(c?.video?.url || c?.video_url || '');
+  return {
+    id: c.id || c.clip_id || ('clip-' + Date.now()),
+    title: c.title || 'Untitled Track',
+    audio: audio || wav,
+    wav,
+    image,
+    video,
+    duration: c.duration_seconds || c.duration || 0,
+    lyrics: c.lyrics || '',
+    sound_prompt: c.sound_prompt || '',
+    model: modelUsed || ST.selectedModel,
+    raw: c
+  };
+}
+
+function addTracks(clips, targetElId) {
+  const normalized = (clips || []).map((c) => normalizeClipObj(c, ST.selectedModel));
+  normalized.forEach((t) => {
+    const idx = ST.tracks.findIndex((x) => x.id === t.id);
+    if (idx >= 0) ST.tracks[idx] = t;
+    else ST.tracks.unshift(t);
+  });
+  $('kpiTracks').textContent = String(ST.tracks.length);
+  $('cnt-compose').textContent = String(ST.tracks.length);
+  $('cnt-lib').textContent = String(ST.tracks.length);
+  if (targetElId) renderClipCards(targetElId, normalized);
+  if (normalized[0]) loadIntoDeck(normalized[0], false);
+}
+
+function renderClipCards(elId, list) {
+  const el = $(elId);
+  if (!list || !list.length) {
+    el.innerHTML = '<div style="text-align:center;color:var(--text-3);padding:24px;font-size:12.5px">暂无音轨</div>';
+    return;
+  }
+  el.innerHTML = list.map((t) => {
+    const dur = t.duration ? (Number(t.duration).toFixed(1) + 's') : '--';
+    const thumb = t.image || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Crect width='60' height='60' fill='%23E2E8F0'/%3E%3Ctext x='50%25' y='54%25' text-anchor='middle' fill='%2364748B' font-size='16'%3E%E2%99%AB%3C/text%3E%3C/svg%3E";
+    const playing = ST.currentTrack && ST.currentTrack.id === t.id;
+    return `<div class="clip-card ${playing ? 'playing' : ''}">
+      <img class="clip-thumb" src="${esc(thumb)}" alt="" onclick="${t.image ? `openLightbox('${esc(t.image)}')` : ''}">
+      <div class="clip-meta">
+        <div class="clip-title">${esc(t.title)}</div>
+        <div class="clip-sub"><span>ID: ${esc(t.id)}</span><span>时长: ${esc(dur)}</span><span>${esc(t.model || '')}</span></div>
+        <div class="clip-actions">
+          <button class="btn btn-primary btn-xs" onclick="playTrackById('${esc(t.id)}')">试听</button>
+          <button class="btn btn-xs" onclick="sendClipToEdit('${esc(t.id)}','extend')">续写/编辑</button>
+          <button class="btn btn-xs" onclick="sendClipToStems('${esc(t.id)}')">提取分轨</button>
+          <button class="btn btn-xs" onclick="sendClipToVideo('${esc(t.id)}')">制作 MV</button>
+          ${t.audio ? `<a class="btn btn-xs" href="${esc(t.audio)}" target="_blank" download>音频</a>` : ''}
+          ${t.wav ? `<a class="btn btn-xs" href="${esc(t.wav)}" target="_blank" download>WAV</a>` : ''}
+          <button class="btn btn-xs" onclick="openTrackSheet('${esc(t.id)}')">详情</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* 1. Compose */
+async function runCompose() {
+  if (!($('apiKeyInput').value || ST.apiKey).trim()) { toast('请先在右上角填写 API Key', 'err'); return; }
+  const prompt = $('cPrompt').value.trim();
+  const lyrics = $('cLyrics').value.trim();
+  if (!prompt && !lyrics) { toast('请输入提示词或歌词', 'err'); return; }
+
+  const body = {
+    model: ST.selectedModel,
+    mode: ST.composeMode,
+    protocol: ST.composeProto,
+    prompt,
+    stream: $('cStream').checked
+  };
+  if ($('cTitle').value.trim()) body.title = $('cTitle').value.trim();
+  if (lyrics) body.lyrics = lyrics;
+  if ($('cBpm').value) body.bpm = parseInt($('cBpm').value, 10);
+  if ($('cDuration').value) body.duration_seconds = parseInt($('cDuration').value, 10);
+  if ($('cSeed').value) body.seed = parseInt($('cSeed').value, 10);
+  if ($('cInstrumental').checked) body.instrumental = true;
+  if ($('cImageId').value.trim()) body.image_id = $('cImageId').value.trim();
+
+  ST.composeCtrl = new AbortController();
+  $('btnCompose').disabled = true;
+  $('btnComposeStop').classList.remove('hidden');
+  $('cConsole').innerHTML = '';
+  $('cStageTag').textContent = 'running';
+  setGlobalStatus('生成中...', 'run');
+  updateStepper(5);
+  appendLog('cConsole', `POST /v1/music/generate model=${body.model} mode=${body.mode} protocol=${body.protocol}`, 'hi');
+
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/v1/music/generate', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+      signal: ST.composeCtrl.signal
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ': ' + await r.text());
+    let finalOut = null;
+    if (body.stream) {
+      finalOut = await readStudioSSE(r, (ev, data) => {
+        if (ev === 'progress') {
+          $('cStageTag').textContent = data.stage || 'running';
+          updateStepper(data.progress || 30);
+          appendLog('cConsole', `[${data.progress || 0}%] ${data.message || ''}`);
+        } else if (ev === 'error') {
+          throw new Error(data.error || '生成失败');
+        }
+      });
+    } else {
+      finalOut = await r.json();
+    }
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(2) + 's';
+    $('kpiLatency').textContent = elapsed;
+    updateStepper(100);
+    $('cStageTag').textContent = 'done · ' + elapsed;
+    setGlobalStatus('生成完成', 'ok');
+    const clips = finalOut?.flowmusic?.clips || finalOut?.clips || [];
+    $('cClipCount').textContent = clips.length + ' 首';
+    addTracks(clips, 'cOutputList');
+    appendLog('cConsole', `完成！耗时 ${elapsed}，产出 ${clips.length} 首音轨`, 'ok');
+    toast('生成完成，共 ' + clips.length + ' 首音轨', 'ok');
+  } catch (e) {
+    updateStepper(40, true);
+    $('cStageTag').textContent = 'error';
+    setGlobalStatus('失败', 'err');
+    appendLog('cConsole', '失败: ' + e.message, 'err');
+    toast('生成失败: ' + e.message, 'err');
+  } finally {
+    $('btnCompose').disabled = false;
+    $('btnComposeStop').classList.add('hidden');
+    ST.composeCtrl = null;
+  }
+}
+
+function abortCompose() {
+  if (ST.composeCtrl) {
+    ST.composeCtrl.abort();
+    appendLog('cConsole', '已发送中止信号，服务端将同步叫停上游会话以节省积分', 'err');
+  }
+}
+
+async function readStudioSSE(resp, onEvent) {
+  const rd = resp.body.getReader(), dec = new TextDecoder();
+  let buf = '', curEv = 'message', resultObj = null;
+  while (true) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() || '';
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) { curEv = 'message'; continue; }
+      if (line.startsWith('event:')) { curEv = line.slice(6).trim(); continue; }
+      if (!line.startsWith('data:')) continue;
+      const dataStr = line.slice(5).trim();
+      if (!dataStr || dataStr === '[DONE]') continue;
+      const parsed = JSON.parse(dataStr);
+      if (curEv === 'result') resultObj = parsed;
+      else onEvent(curEv, parsed);
+    }
+  }
+  return resultObj;
+}
+
+/* 2. Edit Studio */
+function setEditMode(mode, btn) {
+  ST.editMode = mode;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+  btn.classList.add('on');
+  $('eRegionBox').classList.toggle('hidden', mode === 'cover');
+  if (mode === 'extend') {
+    $('eStartLabel').textContent = '续写起点(s)';
+    $('eEndLabel').textContent = '续写时长(s)';
+    $('eStrength').value = '1.0'; $('eStrengthVal').textContent = '1.00';
+  } else if (mode === 'replace') {
+    $('eStartLabel').textContent = '重绘起点(s)';
+    $('eEndLabel').textContent = '重绘终点(s)';
+    $('eStartS').value = '20'; $('eEndS').value = '45';
+    $('eStrength').value = '1.0'; $('eStrengthVal').textContent = '1.00';
+  } else {
+    $('eStrength').value = '0.5'; $('eStrengthVal').textContent = '0.50';
+  }
+  updateTimelineBar();
+}
+
+function updateTimelineBar() {
+  const dur = Math.max(10, Number($('eClipDur').value) || 120);
+  const s = Math.max(0, Number($('eStartS').value) || 0);
+  const eVal = Number($('eEndS').value) || 30;
+  const end = ST.editMode === 'extend' ? s + Math.max(1, eVal) : Math.max(s + 1, eVal);
+  const total = Math.max(dur, end);
+  $('eTimelineFill').style.left = ((s / total) * 100).toFixed(1) + '%';
+  $('eTimelineFill').style.width = (((end - s) / total) * 100).toFixed(1) + '%';
+  $('eTimelineLabel').textContent = `选区: ${s}s → ${end}s`;
+  $('eTimelineMax').textContent = total + 's';
+}
+
+async function runEdit() {
+  const refId = $('eClipId').value.trim();
+  if (!refId) { toast('请填写源歌曲 Clip ID', 'err'); return; }
+  const body = {
+    reference_clip_id: refId,
+    edit_mode: ST.editMode,
+    prompt: $('ePrompt').value.trim(),
+    model: 'lyria-4',
+    title: $('eTitle').value.trim(),
+    lyrics: $('eLyrics').value.trim(),
+    instruction: $('eInstruction').value.trim(),
+    prompt_strength: Number($('eStrength').value),
+    stream: true
+  };
+  if (ST.editMode === 'extend') {
+    body.clip_duration_s = Number($('eClipDur').value) || 120;
+    body.extend_from_s = Number($('eStartS').value);
+    body.extend_s = Number($('eEndS').value) || 30;
+  } else if (ST.editMode === 'replace') {
+    body.region_edits = [{ start_s: Number($('eStartS').value) || 0, end_s: Number($('eEndS').value) || 30 }];
+  }
+  $('btnEditRun').disabled = true;
+  $('eConsole').innerHTML = '';
+  $('eStatusTag').textContent = '编辑中...';
+  setGlobalStatus('编辑生成中', 'run');
+  appendLog('eConsole', `POST /v1/music/edit mode=${ST.editMode} ref=${refId}`, 'hi');
+  try {
+    const r = await fetch('/v1/music/edit', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ': ' + await r.text());
+    const finalOut = await readStudioSSE(r, (ev, data) => {
+      if (ev === 'progress') appendLog('eConsole', `[${data.progress || 0}%] ${data.message || ''}`);
+      else if (ev === 'error') throw new Error(data.error || '编辑失败');
+    });
+    const clips = finalOut?.flowmusic?.clips || finalOut?.clips || [];
+    addTracks(clips, 'eOutputList');
+    $('eStatusTag').textContent = '完成';
+    setGlobalStatus('编辑完成', 'ok');
+    appendLog('eConsole', `编辑完成，返回 ${clips.length} 首新版本`, 'ok');
+    toast('歌曲编辑完成', 'ok');
+  } catch (e) {
+    $('eStatusTag').textContent = '失败';
+    setGlobalStatus('编辑失败', 'err');
+    appendLog('eConsole', '失败: ' + e.message, 'err');
+    toast(e.message, 'err');
+  } finally {
+    $('btnEditRun').disabled = false;
+  }
+}
+
+/* 3. Upload & Vocal */
+const dz = $('uDropzone');
+['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+dz.addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) onAudioFilePick(e.dataTransfer.files[0]); });
+
+function onAudioFilePick(file) {
+  if (!file) return;
+  ST.uploadFile = file;
+  $('uFileInfo').textContent = `已选择: ${file.name} (${(file.size / 1048576).toFixed(2)} MB · ${file.type || 'audio'})`;
+  $('btnUploadAudio').disabled = false;
+}
+
+async function runUploadAudio() {
+  if (!ST.uploadFile) return;
+  $('btnUploadAudio').disabled = true;
+  $('uConsole').innerHTML = '';
+  appendLog('uConsole', '正在上传音频并等待版权 CID / 人声安全审核...', 'hi');
+  try {
+    const fd = new FormData();
+    fd.append('file', ST.uploadFile);
+    fd.append('model', ST.selectedModel);
+    const r = await fetch('/v1/music/upload', { method: 'POST', headers: apiHeaders(), body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const up = d.upload || {};
+    $('uClipId').value = d.clip_id || up.clip_id || '';
+    $('uClipBadge').textContent = '已入库';
+    $('uClipBadge').className = 'tag ok';
+    appendLog('uConsole', `上传确认成功！clip_id=${d.clip_id} | has_vocals=${up.has_vocals} | has_cid_match=${up.has_cid_match}`, 'ok');
+    toast('音频上传审核通过', 'ok');
+  } catch (e) {
+    appendLog('uConsole', '上传失败: ' + e.message, 'err');
+    toast(e.message, 'err');
+  } finally {
+    $('btnUploadAudio').disabled = false;
+  }
+}
+
+async function runRemoveVocals() {
+  const id = $('uClipId').value.trim();
+  if (!id) { toast('请先输入 Clip ID', 'err'); return; }
+  appendLog('uConsole', `POST /v1/music/clips/${id}/remove-vocals`, 'hi');
+  try {
+    const r = await fetch(`/v1/music/clips/${encodeURIComponent(id)}/remove-vocals`, { method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: '{}' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    appendLog('uConsole', '人声消除返回: ' + JSON.stringify(d.data), 'ok');
+    toast('人声消除请求完成', 'ok');
+  } catch (e) { appendLog('uConsole', '失败: ' + e.message, 'err'); }
+}
+
+async function runTranscribe() {
+  const id = $('uClipId').value.trim();
+  if (!id) { toast('请先输入 Clip ID', 'err'); return; }
+  appendLog('uConsole', `GET /v1/music/clips/${id}/transcription`, 'hi');
+  try {
+    const r = await fetch(`/v1/music/clips/${encodeURIComponent(id)}/transcription`, { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    appendLog('uConsole', '转写结果: ' + JSON.stringify(d.data), 'ok');
+  } catch (e) { appendLog('uConsole', '失败: ' + e.message, 'err'); }
+}
+
+/* 4. Stems & Multi-format Export */
+async function runSplitStems() {
+  const id = $('sClipId').value.trim();
+  if (!id) { toast('请先输入 Clip ID', 'err'); return; }
+  $('btnSplitStems').disabled = true;
+  appendLog('sConsole', `GET /v1/music/clips/${id}/stems (并行解码缓存各分轨)...`, 'hi');
+  try {
+    const r = await fetch(`/v1/music/clips/${encodeURIComponent(id)}/stems`, { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const stems = d.stems || [];
+    pauseAllStems();
+    ST.stemAudios = [];
+    if (!stems.length) {
+      $('stemList').innerHTML = '<div style="color:var(--text-3);padding:12px">未返回分轨数据</div>';
+      $('stemControls').classList.add('hidden');
+      return;
+    }
+    $('stemControls').classList.remove('hidden');
+    $('stemList').innerHTML = stems.map((s, idx) => {
+      const src = s.url ? normUrl(s.url) : (s.base64 ? `data:${s.content_type || 'audio/mp4'};base64,${s.base64}` : '');
+      const a = new Audio(src);
+      a.preload = 'auto';
+      ST.stemAudios.push({ name: s.name, audio: a, muted: false });
+      return `<div class="stem-row">
+        <div><div class="stem-name">${esc(s.name)}</div><div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3)">${(Number(s.size || 0) / 1024).toFixed(0)} KB</div></div>
+        <input type="range" min="0" max="1" step="0.05" value="1" style="accent-color:var(--accent)" oninput="ST.stemAudios[${idx}].audio.volume=this.value">
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-xs" id="stemMute${idx}" onclick="toggleStemMute(${idx})">静音</button>
+          <button class="btn btn-xs" onclick="soloStem(${idx})">独奏</button>
+          ${src ? `<a class="btn btn-xs" href="${esc(src)}" download="${esc(id)}-${esc(s.name)}.m4a">下载</a>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    appendLog('sConsole', `成功分离 ${stems.length} 个分轨: ${stems.map((x) => x.name).join(', ')}`, 'ok');
+    toast(`已提取 ${stems.length} 个分轨`, 'ok');
+  } catch (e) {
+    appendLog('sConsole', '分轨失败: ' + e.message, 'err');
+    toast(e.message, 'err');
+  } finally {
+    $('btnSplitStems').disabled = false;
+  }
+}
+
+function playAllStems() { ST.stemAudios.forEach((s) => s.audio.play().catch(() => {})); }
+function pauseAllStems() { ST.stemAudios.forEach((s) => s.audio.pause()); }
+function resetStemsTime() { ST.stemAudios.forEach((s) => { s.audio.currentTime = 0; }); }
+function toggleStemMute(idx) {
+  const s = ST.stemAudios[idx];
+  if (!s) return;
+  s.muted = !s.muted;
+  s.audio.muted = s.muted;
+  const b = $('stemMute' + idx);
+  if (b) b.textContent = s.muted ? '取消静音' : '静音';
+}
+function soloStem(idx) {
+  ST.stemAudios.forEach((s, i) => {
+    s.muted = i !== idx;
+    s.audio.muted = s.muted;
+    const b = $('stemMute' + i);
+    if (b) b.textContent = s.muted ? '取消静音' : '静音';
+  });
+}
+
+function downloadClipFormat(fmt) {
+  const id = $('sClipId').value.trim();
+  if (!id) { toast('请先输入 Clip ID', 'err'); return; }
+  const k = ($('apiKeyInput').value || ST.apiKey).trim();
+  const url = `/v1/music/clips/${encodeURIComponent(id)}/download?format=${fmt}&api_key=${encodeURIComponent(k)}`;
+  appendLog('sConsole', `开始流式导出 ${fmt.toUpperCase()} → ${id}.${fmt}`, 'hi');
+  window.open(url, '_blank');
+}
+
+async function runLyricsTimestamps() {
+  const id = $('sClipId').value.trim();
+  if (!id) { toast('请先输入 Clip ID', 'err'); return; }
+  appendLog('sConsole', `GET /v1/music/clips/${id}/lyrics-timestamps`, 'hi');
+  try {
+    const r = await fetch(`/v1/music/clips/${encodeURIComponent(id)}/lyrics-timestamps`, { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    appendLog('sConsole', JSON.stringify(d.data, null, 2), 'ok');
+  } catch (e) { appendLog('sConsole', '失败: ' + e.message, 'err'); }
+}
+
+/* 5. Visual & Veo Video */
+function setVideoTab(tab, btn) {
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+  btn.classList.add('on');
+  $('vPaneVeo').classList.toggle('hidden', tab !== 'veo');
+  $('vPaneClip').classList.toggle('hidden', tab !== 'clip');
+}
+
+async function runGenCover() {
+  const prompt = $('vImgPrompt').value.trim();
+  if (!prompt) return;
+  $('btnGenCover').disabled = true;
+  try {
+    const r = await fetch('/v1/images/generations', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ prompt })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const url = normUrl(d.url || d.data?.[0]?.url || '');
+    const imgId = d.image_id || d.data?.[0]?.image_id || '';
+    if (imgId) { $('vImageId').value = imgId; $('cImageId').value = imgId; }
+    $('vCoverResult').innerHTML = `<div style="display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface-subtle)">
+      <img src="${esc(url)}" style="width:92px;height:92px;border-radius:8px;object-fit:cover;cursor:zoom-in" onclick="openLightbox('${esc(url)}')">
+      <div style="min-width:0;flex:1"><div style="font-weight:600">封面生成成功</div><div style="font-family:var(--mono);font-size:11px;color:var(--text-3);margin:4px 0">image_id: ${esc(imgId || '-')}</div><a class="btn btn-xs" href="${esc(url)}" target="_blank">打开原图</a></div>
+    </div>`;
+    toast('封面已生成并自动填入 Image ID', 'ok');
+  } catch (e) { toast(e.message, 'err'); } finally { $('btnGenCover').disabled = false; }
+}
+
+async function runGenVideo() {
+  $('btnGenVideo').disabled = true;
+  appendLog('vConsole', 'POST /v1/video/generate (Veo 3.1 Fast, wait=true)...', 'hi');
+  try {
+    const r = await fetch('/v1/video/generate', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ image_id: $('vImageId').value.trim(), prompt: $('vPrompt').value.trim(), wait: true })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const v = d.video || {};
+    appendLog('vConsole', `视频状态: ${v.status} job=${v.job_id || ''}`, 'ok');
+    if (v.video_url) {
+      const u = normUrl(v.video_url);
+      $('vVideoOut').innerHTML = `<video controls src="${esc(u)}" style="width:100%;max-height:280px;border-radius:9px;background:#000"></video>`;
+    }
+  } catch (e) { appendLog('vConsole', '视频失败: ' + e.message, 'err'); } finally { $('btnGenVideo').disabled = false; }
+}
+
+async function runGenClipVideo() {
+  const clipId = $('vClipId').value.trim();
+  if (!clipId) { toast('请先填写 Clip ID', 'err'); return; }
+  $('btnGenClipVideo').disabled = true;
+  appendLog('vConsole', `POST /v1/video/clip clip_id=${clipId}`, 'hi');
+  try {
+    const r = await fetch('/v1/video/clip', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ clip_id: clipId, wait: true })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const v = d.video || {};
+    appendLog('vConsole', `MV 渲染状态: ${v.status}`, 'ok');
+    if (v.video_url) {
+      const u = normUrl(v.video_url);
+      $('vVideoOut').innerHTML = `<video controls src="${esc(u)}" style="width:100%;max-height:280px;border-radius:9px;background:#000"></video>`;
+    }
+  } catch (e) { appendLog('vConsole', 'MV 失败: ' + e.message, 'err'); } finally { $('btnGenClipVideo').disabled = false; }
+}
+
+async function loadVideoQuota() {
+  try {
+    const r = await fetch('/v1/music-video/quota', { headers: apiHeaders() });
+    const d = await r.json();
+    appendLog('vConsole', '视频配额: ' + JSON.stringify(d.quota || d), 'hi');
+  } catch (e) { appendLog('vConsole', '配额查询失败: ' + e.message, 'err'); }
+}
+
+/* 6. RealTime & Voice WebSocket */
+function setRtMode(mode, btn) {
+  ST.rtMode = mode;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+  btn.classList.add('on');
+  $('rtMusicControls').classList.toggle('hidden', mode !== 'music');
+  $('rtVoiceControls').classList.toggle('hidden', mode !== 'voice');
+}
+
+function wsConnect() {
+  wsDisconnect();
+  const k = ($('apiKeyInput').value || ST.apiKey).trim();
+  if (!k) { toast('请先填写 API Key', 'err'); return; }
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  let path = ST.rtMode === 'music' ? `/v1/realtime/music?api_key=${encodeURIComponent(k)}` : `/v1/realtime/voice?api_key=${encodeURIComponent(k)}`;
+  if (ST.rtMode === 'voice' && $('rtConvId').value.trim()) path += '&conversation_id=' + encodeURIComponent($('rtConvId').value.trim());
+  appendLog('wsConsole', `正在连接 ${path.split('?')[0]} ...`, 'hi');
+  const ws = new WebSocket(proto + location.host + path);
+  ST.wsConn = ws;
+  ST.audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: ST.rtMode === 'voice' ? 24000 : 48000 });
+  ST.nextPlayTime = ST.audioCtx.currentTime;
+
+  ws.onopen = () => {
+    $('wsStateTag').textContent = '已连接'; $('wsStateTag').className = 'tag ok';
+    $('cnt-ws').textContent = 'ON'; $('kpiWs').textContent = ST.rtMode === 'music' ? 'RealTime' : 'Voice';
+    $('btnWsConnect').disabled = true; $('btnWsDisconnect').disabled = false;
+    appendLog('wsConsole', 'WebSocket 已建立，等待上游 authenticated 帧...', 'ok');
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'audio' && msg.data) {
+        playPcm16Base64(msg.data, ST.rtMode === 'voice' ? 24000 : 48000);
+        return;
+      }
+      appendLog('wsConsole', `← ${JSON.stringify(msg)}`, msg.type === 'authenticated' ? 'ok' : (msg.type === 'error' ? 'err' : ''));
+    } catch (_) {
+      appendLog('wsConsole', '← [binary/raw] ' + String(ev.data).slice(0, 120));
+    }
+  };
+  ws.onerror = () => appendLog('wsConsole', 'WebSocket 传输错误', 'err');
+  ws.onclose = (ev) => {
+    $('wsStateTag').textContent = '已断开 (' + ev.code + ')'; $('wsStateTag').className = 'tag';
+    $('cnt-ws').textContent = 'OFF'; $('kpiWs').textContent = '待机';
+    $('btnWsConnect').disabled = false; $('btnWsDisconnect').disabled = true;
+    stopVoiceMic();
+    appendLog('wsConsole', `连接关闭 code=${ev.code}`);
+  };
+}
+
+function wsDisconnect() {
+  stopVoiceMic();
+  if (ST.wsConn) { try { ST.wsConn.close(); } catch (_) {} ST.wsConn = null; }
+  if (ST.audioCtx) { try { ST.audioCtx.close(); } catch (_) {} ST.audioCtx = null; }
+}
+
+function wsSendRaw(obj) {
+  if (!ST.wsConn || ST.wsConn.readyState !== WebSocket.OPEN) { toast('请先连接 WS', 'err'); return; }
+  ST.wsConn.send(JSON.stringify(obj));
+  appendLog('wsConsole', '→ ' + JSON.stringify(obj), 'hi');
+}
+
+function wsSendPrompts() {
+  const prompts = [];
+  if ($('rtP1').value.trim()) prompts.push({ text: $('rtP1').value.trim(), weight: Number($('rtW1').value) });
+  if ($('rtP2').value.trim()) prompts.push({ text: $('rtP2').value.trim(), weight: Number($('rtW2').value) });
+  wsSendRaw({ type: 'setPrompts', prompts });
+}
+
+function wsSendConfig() {
+  wsSendRaw({
+    type: 'setConfig',
+    config: {
+      bpm: Number($('rtBpm').value) || 105,
+      density: Number($('rtDensity').value),
+      brightness: Number($('rtBright').value)
+    }
+  });
+}
+
+function wsSendCmd(action) { wsSendRaw({ type: 'command', action }); }
+
+function playPcm16Base64(b64, sampleRate) {
+  if (!ST.audioCtx) return;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm16 = new Int16Array(bytes.buffer);
+  const f32 = new Float32Array(pcm16.length);
+  for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768;
+  const buf = ST.audioCtx.createBuffer(1, f32.length, sampleRate);
+  buf.getChannelData(0).set(f32);
+  const src = ST.audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ST.audioCtx.destination);
+  const now = ST.audioCtx.currentTime;
+  if (ST.nextPlayTime < now) ST.nextPlayTime = now;
+  src.start(ST.nextPlayTime);
+  ST.nextPlayTime += buf.duration;
+}
+
+async function startVoiceMic() {
+  if (!ST.wsConn || ST.wsConn.readyState !== WebSocket.OPEN) { toast('请先连接 Voice WS', 'err'); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 16000, channelCount: 1 } });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (e) => {
+      if (!ST.wsConn || ST.wsConn.readyState !== WebSocket.OPEN) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const pcm = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, input[i] * 32767));
+      let s = ''; const u8 = new Uint8Array(pcm.buffer);
+      for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      ST.wsConn.send(JSON.stringify({ type: 'audio', data: btoa(s) }));
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    ST.micStream = { stream, ctx, proc };
+    $('btnMicStart').disabled = true; $('btnMicStop').disabled = false;
+    appendLog('wsConsole', '16kHz 麦克风采集已启动', 'ok');
+  } catch (e) { toast('无法打开麦克风: ' + e.message, 'err'); }
+}
+
+function stopVoiceMic() {
+  if (!ST.micStream) return;
+  try { ST.micStream.proc.disconnect(); ST.micStream.stream.getTracks().forEach((t) => t.stop()); ST.micStream.ctx.close(); } catch (_) {}
+  ST.micStream = null;
+  if ($('btnMicStart')) $('btnMicStart').disabled = false;
+  if ($('btnMicStop')) $('btnMicStop').disabled = true;
+}
+
+/* 7. Library */
+async function loadCloudLibrary() {
+  try {
+    const r = await fetch('/v1/music/clips?limit=30&filter=generations', { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    addTracks(d.clips || [], null);
+    renderLibrary();
+    toast('已拉取云端 ' + (d.clips || []).length + ' 首作品', 'ok');
+  } catch (e) { toast('拉取曲库失败: ' + e.message, 'err'); }
+}
+
+function renderLibrary() {
+  const q = ($('libSearch').value || '').trim().toLowerCase();
+  const filtered = ST.tracks.filter((t) => !q || (t.title || '').toLowerCase().includes(q) || (t.id || '').toLowerCase().includes(q));
+  renderClipCards('libList', filtered);
+}
+
+/* 8. Concurrent Benchmark */
+async function runBench() {
+  const model = $('bModel').value || ST.selectedModel;
+  const mode = $('bMode').value;
+  const conc = Math.max(1, parseInt($('bConc').value, 10) || 4);
+  const total = Math.max(1, parseInt($('bTotal').value, 10) || 8);
+  const prompt = $('bPrompt').value.trim();
+  ST.benchAbort = false;
+  $('btnBenchStart').disabled = true;
+  $('btnBenchStop').classList.remove('hidden');
+  $('bOk').textContent = '0'; $('bFail').textContent = '0'; $('bTime').textContent = '...';
+  $('bTable').innerHTML = ''; $('bStatus').textContent = '压测运行中';
+  let ok = 0, fail = 0, nextIdx = 0;
+  const durations = [];
+  const tAll = performance.now();
+
+  async function worker() {
+    while (!ST.benchAbort) {
+      const idx = ++nextIdx;
+      if (idx > total) break;
+      const t0 = performance.now();
+      let st = 'OK', detail = '';
+      try {
+        const r = await fetch('/v1/music/generate', {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ model, mode, prompt, stream: false })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+        ok++;
+        const clips = d.clips || [];
+        detail = clips.length ? `${clips[0].title || clips[0].id} (${clips.length}首)` : 'success';
+      } catch (e) {
+        fail++; st = 'FAIL'; detail = e.message;
+      }
+      const ms = performance.now() - t0;
+      durations.push(ms);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td style="font-family:var(--mono)">#${idx}</td><td><span class="tag ${st === 'OK' ? 'ok' : 'err'}">${st}</span></td><td style="font-family:var(--mono)">${(ms / 1000).toFixed(2)}s</td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(detail)}</td>`;
+      $('bTable').prepend(tr);
+      $('bOk').textContent = String(ok);
+      $('bFail').textContent = String(fail);
+      const avg = durations.reduce((a, b) => a + b, 0) / durations.length;
+      $('bTime').textContent = `${(avg / 1000).toFixed(1)}s / ${((performance.now() - tAll) / 1000).toFixed(1)}s`;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(conc, total) }, worker));
+  $('btnBenchStart').disabled = false;
+  $('btnBenchStop').classList.add('hidden');
+  $('bStatus').textContent = ST.benchAbort ? '已中止' : '已完成';
+  toast(`压测结束：成功 ${ok} / 失败 ${fail}`, fail ? 'err' : 'ok');
+}
+function stopBench() { ST.benchAbort = true; }
+
+/* 9. Upstream Models & Safety Settings */
+async function loadUpstreamModels(force = false) {
+  try {
+    const r = await fetch('/v1/models/upstream' + (force ? '?refresh=1' : ''), { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const list = d.models || [];
+    $('kpiUpstreamHint').textContent = '线上 ' + list.length + ' 模型';
+    $('upModelTable').innerHTML = list.map((m) => `<tr>
+      <td><b>${esc(m.public_name || m.label)}</b><div style="font-size:11px;color:var(--text-3)">${esc(m.description || '')}</div></td>
+      <td>${m.is_default ? '<span class="tag ok">Default</span>' : '-'}</td>
+      <td style="font-family:var(--mono)">${m.max_audio_upload_duration_s || '-'}s</td>
+      <td style="font-family:var(--mono)">${m.max_audio_upload_bytes ? (m.max_audio_upload_bytes / 1048576).toFixed(0) + ' MB' : '-'}</td>
+    </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-3)">无数据</td></tr>';
+  } catch (e) {
+    $('upModelTable').innerHTML = `<tr><td colspan="4" style="color:var(--err)">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function loadSafetySettings() {
+  try {
+    const r = await fetch('/v1/account/settings', { headers: apiHeaders() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    const s = d.settings || {};
+    $('setWatermark').checked = !!s.enable_watermark;
+    $('setSafeMode').checked = !!s.safe_mode;
+    appendLog('safetyConsole', '已读取设置: ' + JSON.stringify(s), 'ok');
+  } catch (e) { appendLog('safetyConsole', '读取失败: ' + e.message, 'err'); }
+}
+
+async function saveSafetySettings() {
+  try {
+    const r = await fetch('/v1/account/settings', {
+      method: 'PATCH',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ enable_watermark: $('setWatermark').checked, safe_mode: $('setSafeMode').checked })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.error?.message || ('HTTP ' + r.status));
+    appendLog('safetyConsole', '设置已保存: ' + JSON.stringify(d.settings), 'ok');
+    toast('上游安全与水印设置已更新', 'ok');
+  } catch (e) { appendLog('safetyConsole', '保存失败: ' + e.message, 'err'); toast(e.message, 'err'); }
+}
+
+/* Transport Deck & Cross-Workspace Actions */
+function loadIntoDeck(track, autoPlay = true) {
+  ST.currentTrack = track;
+  const a = $('deckAudio');
+  $('deckTitle').textContent = track.title || 'Untitled';
+  $('deckId').textContent = track.id;
+  if (track.image) $('deckCover').src = track.image;
+  if (track.audio) {
+    a.src = track.audio;
+    a.load();
+    $('deckPlayBtn').disabled = false;
+    if (autoPlay) a.play().catch(() => {});
+  }
+}
+
+function playTrackById(id) {
+  const t = ST.tracks.find((x) => x.id === id);
+  if (t) loadIntoDeck(t, true);
+}
+
+function toggleDeckPlay() {
+  const a = $('deckAudio');
+  if (a.paused) a.play().catch(() => {}); else a.pause();
+}
+
+function fillLatestClip(inputId) {
+  const t = ST.currentTrack || ST.tracks[0];
+  if (!t) { toast('当前没有可用曲目，请先生成或拉取曲库', 'err'); return; }
+  $(inputId).value = t.id;
+  if (inputId === 'eClipId' && t.duration) {
+    $('eClipDur').value = Math.round(t.duration);
+    if (ST.editMode === 'extend') $('eStartS').value = Math.max(0, Math.round(t.duration) - 2);
+    updateTimelineBar();
+  }
+  toast('已带入: ' + t.title, 'ok');
+}
+
+function sendClipToEdit(id, mode = 'extend') {
+  if (!id) { toast('缺少 Clip ID', 'err'); return; }
+  $('eClipId').value = id;
+  const t = ST.tracks.find((x) => x.id === id);
+  if (t && t.duration) { $('eClipDur').value = Math.round(t.duration); $('eStartS').value = Math.max(0, Math.round(t.duration) - 2); }
+  setWorkspace('edit');
+  updateTimelineBar();
+}
+function sendClipToStems(id) { $('sClipId').value = id; setWorkspace('stems'); }
+function sendClipToVideo(id) { $('vClipId').value = id; setWorkspace('visual'); }
+function deckQuickAction(act) {
+  if (!ST.currentTrack) { toast('请先选择一首曲目', 'err'); return; }
+  if (act === 'edit') sendClipToEdit(ST.currentTrack.id, 'extend');
+  else if (act === 'stems') sendClipToStems(ST.currentTrack.id);
+  else if (act === 'detail') openTrackSheet(ST.currentTrack.id);
+}
+
+function openTrackSheet(id) {
+  const t = ST.tracks.find((x) => x.id === id);
+  if (!t) return;
+  $('shTitle').textContent = t.title;
+  $('shSub').textContent = t.id;
+  $('shBody').innerHTML = `
+    ${t.image ? `<img src="${esc(t.image)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:10px;cursor:zoom-in" onclick="openLightbox('${esc(t.image)}')">` : ''}
+    <div><div style="font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:5px">Sound Prompt</div><div class="code-view">${esc(t.sound_prompt || '-')}</div></div>
+    <div><div style="font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:5px">Lyrics</div><div class="code-view">${esc(t.lyrics || '[Instrumental]')}</div></div>
+    <div><div style="font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:5px">Raw JSON</div><div class="code-view">${esc(JSON.stringify(t.raw || t, null, 2))}</div></div>
+  `;
+  $('mask').classList.add('open');
+  $('sheet').classList.add('open');
+}
+function closeSheet() { $('mask').classList.remove('open'); $('sheet').classList.remove('open'); }
+function openLightbox(src) { $('lbImg').src = src; $('lb').classList.add('open'); }
+
+function fmtT(s) { s = isFinite(s) ? s : 0; return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+const da = $('deckAudio');
+da.onplay = () => { $('deckPlayBtn').textContent = 'Ⅱ'; };
+da.onpause = () => { $('deckPlayBtn').textContent = '▶'; };
+da.ontimeupdate = () => {
+  if (da.duration) $('deckSeek').value = da.currentTime / da.duration;
+  $('deckTime').textContent = `${fmtT(da.currentTime)} / ${fmtT(da.duration)}`;
+};
+$('deckSeek').oninput = (e) => { if (da.duration) da.currentTime = e.target.value * da.duration; };
+$('deckVol').oninput = (e) => { da.volume = e.target.value; };
+
+(async function boot() {
+  if (isEmbedded) {
+    document.body.classList.add('embedded');
+    $('sbFoot').classList.add('hidden');
+    $('openFullBtn').style.display = '';
+  }
+  if (ST.apiKey) $('apiKeyInput').value = ST.apiKey;
+  await initKeyFromAdminIfAvailable();
+  await loadModels(false);
+  updateTimelineBar();
+})();
 </script>
 </body>
 </html>

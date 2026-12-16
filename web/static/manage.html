@@ -6,24 +6,69 @@
     <title>管理控制台 - FlowMusic2API</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
+        :root{
+            --bg:#F3F5F8;--surface:#FFFFFF;--surface-subtle:#F8FAFC;--surface-hover:#F1F5F9;
+            --line:#E2E8F0;--line-strong:#CBD5E1;--text:#0F172A;--text-2:#475569;--text-3:#64748B;
+            --accent:#0F766E;--accent-hover:#115E59;--accent-soft:#F0FDFA;--accent-ring:rgba(15,118,110,.16);
+            --ok:#15803D;--err:#BE123C;--warn:#B45309;
+            --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+        }
+        body{background:var(--bg)!important;color:var(--text)!important;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
         @keyframes slide-up{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}
         .animate-slide-up{animation:slide-up .3s ease-out}
         @keyframes fade-scale{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
         .animate-fade-scale{animation:fade-scale .25s ease-out}
         @keyframes gentle-pulse{0%,100%{opacity:.35}50%{opacity:1}}
         .gentle-pulse{animation:gentle-pulse 3s ease-in-out infinite}
-        .tab-btn{transition:all .2s ease}
+        .app-shell{display:flex;min-height:100vh}
+        .sidebar{width:228px;flex-shrink:0;position:sticky;top:0;height:100vh;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:space-between;padding:16px 12px 14px;z-index:30}
+        .sb-brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;border-bottom:1px solid var(--line);margin-bottom:12px}
+        .logo-sq{width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+        .brand-name{font-size:14.5px;font-weight:650;letter-spacing:-.015em;line-height:1.2}
+        .ver-tag{font-size:11px;color:var(--text-3);font-family:var(--mono);display:block}
+        .sb-nav{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+        .sb-group{font-size:11px;font-weight:600;color:var(--text-3);padding:10px 10px 4px;letter-spacing:.03em}
+        .sb-group:first-child{padding-top:2px}
+        .nav-item{width:100%;border:0;background:transparent;padding:8px 10px;border-radius:8px;font-size:13px;font-weight:500;color:var(--text-2);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;transition:background-color .12s,color .12s;text-align:left}
+        .nav-item:hover{background:var(--surface-hover);color:var(--text)}
+        .nav-item.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+        .nav-lhs{display:flex;align-items:center;gap:8px;min-width:0}
+        .nav-cnt{font-size:11px;font-family:var(--mono);padding:1px 7px;border-radius:99px;background:var(--bg);color:var(--text-3);font-weight:600;font-variant-numeric:tabular-nums}
+        .nav-item.on .nav-cnt{background:#CCFBF1;color:var(--accent)}
+        .sb-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+        .main-area{flex:1;min-width:0;display:flex;flex-direction:column}
+        .page-head{position:sticky;top:0;z-index:20;min-height:54px;padding:10px 24px;background:rgba(243,245,248,.88);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .page-title{font-size:16px;font-weight:650;letter-spacing:-.015em;display:flex;align-items:center;gap:8px}
+        .live-pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-family:var(--mono);color:var(--text-3);padding:3px 9px;border-radius:99px;background:var(--surface);border:1px solid var(--line)}
+        .overview{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.04);margin-bottom:16px;overflow:hidden}
+        .ov-top{display:grid;grid-template-columns:repeat(4,1fr)}
+        .ov-cell{padding:14px 18px;border-right:1px solid var(--line)}
+        .ov-cell:last-child{border-right:0}
+        .ov-k{font-size:12px;color:var(--text-3);font-weight:500;display:flex;align-items:center;gap:6px}
+        .ov-v{font-size:22px;font-weight:650;letter-spacing:-.03em;margin-top:3px;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+        .workbench-shell{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+        .workbench-frame{width:100%;height:calc(100vh - 102px);min-height:700px;border:0;display:block;background:var(--bg)}
         .line-clamp-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-        .token-table-shell{overflow:hidden}
+        .token-table-shell{overflow-x:auto}
         .token-table th,.token-table td{min-width:0}
+        .token-table thead tr{background:var(--surface-subtle)}
         .token-table-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.25rem}
         .token-table-actions button{border:1px solid transparent}
-        .token-table-actions button:hover{border-color:hsl(0 0% 89%)}
+        .token-table-actions button:hover{border-color:var(--line-strong)}
         details>summary{list-style:none;cursor:pointer;user-select:none}
         details>summary::marker,details>summary::-webkit-details-marker{display:none}
         #logDetailContent::-webkit-scrollbar{width:5px}
         #logDetailContent::-webkit-scrollbar-track{background:transparent}
-        #logDetailContent::-webkit-scrollbar-thumb{background:hsl(0 0% 85%);border-radius:10px}
+        #logDetailContent::-webkit-scrollbar-thumb{background:#CBD5E1;border-radius:10px}
+        @media (max-width:960px){
+            .app-shell{flex-direction:column}
+            .sidebar{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
+            .sb-nav{flex-direction:row;flex-wrap:wrap;gap:4px}
+            .sb-group,.sb-foot{display:none}
+            .nav-item{width:auto;padding:6px 10px}
+            .ov-top{grid-template-columns:repeat(2,1fr)}
+            .ov-cell{border-bottom:1px solid var(--line)}
+        }
         @media (max-width:1100px){
             .token-table{font-size:12px}
             .token-table th,.token-table td{padding-left:.375rem;padding-right:.375rem}
@@ -31,59 +76,81 @@
         }
     </style>
     <script>
-        tailwind.config={theme:{extend:{colors:{border:"hsl(0 0% 89%)",input:"hsl(0 0% 89%)",ring:"hsl(0 0% 3.9%)",background:"hsl(0 0% 100%)",foreground:"hsl(0 0% 3.9%)",primary:{DEFAULT:"hsl(0 0% 9%)",foreground:"hsl(0 0% 98%)"},secondary:{DEFAULT:"hsl(0 0% 96.1%)",foreground:"hsl(0 0% 9%)"},muted:{DEFAULT:"hsl(0 0% 96.1%)",foreground:"hsl(0 0% 45.1%)"},destructive:{DEFAULT:"hsl(0 84.2% 60.2%)",foreground:"hsl(0 0% 98%)"}}}}}
+        tailwind.config={theme:{extend:{colors:{border:"#E2E8F0",input:"#CBD5E1",ring:"#0F766E",background:"#FFFFFF",foreground:"#0F172A",primary:{DEFAULT:"#0F766E",foreground:"#FFFFFF"},secondary:{DEFAULT:"#F8FAFC",foreground:"#0F172A"},muted:{DEFAULT:"#F1F5F9",foreground:"#64748B"},accent:{DEFAULT:"#F0FDFA",foreground:"#0F766E"},destructive:{DEFAULT:"#BE123C",foreground:"#FFFFFF"}}}}}
     </script>
 </head>
-<body class="h-full bg-background text-foreground antialiased">
-    <!-- 导航栏 -->
-    <header class="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur">
-        <div class="mx-auto flex h-14 max-w-7xl items-center px-6">
-            <div class="mr-4 flex items-baseline gap-3">
-                <span class="font-bold text-xl">FlowMusic2API</span>
+<body class="h-full antialiased">
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div>
+                <div class="sb-brand">
+                    <div class="logo-sq">
+                        <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                    </div>
+                    <div style="min-width:0">
+                        <div class="brand-name">FlowMusic2API</div>
+                        <span class="ver-tag">Studio Console · Lyria 4</span>
+                    </div>
+                </div>
+                <nav class="sb-nav">
+                    <div class="sb-group">核心管理</div>
+                    <button onclick="switchTab('tokens')" id="tabTokens" class="nav-item on"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Token 账号池</span><span class="nav-cnt" id="sbCntTokens">-</span></button>
+                    <button onclick="switchTab('logs')" id="tabLogs" class="nav-item"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>请求日志</span></button>
+                    <div class="sb-group">音乐工作台</div>
+                    <button onclick="switchTab('test')" id="tabTest" class="nav-item"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>创作工作台</span><span class="nav-cnt">9 模块</span></button>
+                    <div class="sb-group">系统运维</div>
+                    <button onclick="switchTab('settings')" id="tabSettings" class="nav-item"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>系统配置</span></button>
+                    <a href="/test" target="_blank" class="nav-item" style="text-decoration:none"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>独立工作台</span></a>
+                    <a href="/" target="_blank" class="nav-item" style="text-decoration:none"><span class="nav-lhs"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>游客体验页</span></a>
+                </nav>
             </div>
-            <div class="flex flex-1 items-center justify-end gap-3">
-                <button onclick="logout()" class="inline-flex items-center justify-center text-xs transition-colors hover:bg-accent hover:text-accent-foreground h-7 px-2.5 gap-1">
-                    <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                        <polyline points="16 17 21 12 16 7"/>
-                        <line x1="21" y1="12" x2="9" y2="12"/>
-                    </svg>
-                    退出
-                </button>
+            <div class="sb-foot">
+                <span class="text-xs text-muted-foreground truncate pl-1" id="sbAdminUser">admin</span>
+                <div class="flex items-center gap-1">
+                    <button onclick="refreshTokens()" class="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground" title="刷新数据">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 4v4.5h-4.5"/></svg>
+                    </button>
+                    <button onclick="logout()" class="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-600" title="退出登录">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    </button>
+                </div>
             </div>
-        </div>
-    </header>
+        </aside>
 
-    <main class="mx-auto max-w-7xl px-6 py-6">
-        <!-- Tab 导航 -->
-        <div class="border-b border-border mb-6">
-            <nav class="flex space-x-8">
-                <button onclick="switchTab('tokens')" id="tabTokens" class="tab-btn border-b-2 border-primary text-sm font-medium py-3 px-1">Token 管理</button>
-                <button onclick="switchTab('settings')" id="tabSettings" class="tab-btn border-b-2 border-transparent text-sm font-medium py-3 px-1">系统配置</button>
-                <button onclick="switchTab('logs')" id="tabLogs" class="tab-btn border-b-2 border-transparent text-sm font-medium py-3 px-1">请求日志</button>
-                <button onclick="switchTab('test')" id="tabTest" class="tab-btn border-b-2 border-transparent text-sm font-medium py-3 px-1">模型测试</button>
-            </nav>
-        </div>
+        <div class="main-area">
+            <header class="page-head">
+                <div class="page-title">
+                    <span id="pageTitleText">Token 账号池管理</span>
+                    <span class="live-pill"><span class="h-2 w-2 rounded-full bg-emerald-500"></span><span>Online</span></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="/test" target="_blank" class="inline-flex items-center justify-center rounded-md border border-input bg-white hover:bg-muted h-8 px-3 text-xs font-medium">新窗口打开工作台</a>
+                    <button onclick="logout()" class="inline-flex items-center justify-center rounded-md border border-input bg-white hover:bg-muted h-8 px-3 text-xs font-medium gap-1">退出</button>
+                </div>
+            </header>
 
+            <main class="w-full px-6 py-5 flex-1">
         <!-- Token 管理面板 -->
         <div id="panelTokens">
-            <!-- 统计卡片 -->
-            <div class="grid gap-4 grid-cols-2 md:grid-cols-4 mb-6">
-                <div class="rounded-lg border border-border bg-background p-4 hover:shadow-sm transition-shadow duration-200">
-                    <p class="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-2"><svg class="h-3.5 w-3.5 text-muted-foreground/60" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Token 总数</p>
-                    <h3 class="text-xl font-bold" id="statTotal">-</h3>
-                </div>
-                <div class="rounded-lg border border-border bg-background p-4 hover:shadow-sm transition-shadow duration-200">
-                    <p class="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-2"><svg class="h-3.5 w-3.5 text-green-500/70" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>活跃 Token</p>
-                    <h3 class="text-xl font-bold text-green-600" id="statActive">-</h3>
-                </div>
-                <div class="rounded-lg border border-border bg-background p-4 hover:shadow-sm transition-shadow duration-200">
-                    <p class="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-2"><svg class="h-3.5 w-3.5 text-blue-500/70" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>今日歌曲/总歌曲</p>
-                    <h3 class="text-xl font-bold text-blue-600" id="statMusic">-</h3>
-                </div>
-                <div class="rounded-lg border border-border bg-background p-4 hover:shadow-sm transition-shadow duration-200">
-                    <p class="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-2"><svg class="h-3.5 w-3.5 text-red-500/70" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>今日错误/总错误</p>
-                    <h3 class="text-xl font-bold text-destructive" id="statErrors">-</h3>
+            <!-- 统一 KPI 概览条 -->
+            <div class="overview">
+                <div class="ov-top">
+                    <div class="ov-cell">
+                        <div class="ov-k"><span class="h-2 w-2 rounded-full bg-slate-400"></span>Token 总数</div>
+                        <div class="ov-v" id="statTotal">-</div>
+                    </div>
+                    <div class="ov-cell">
+                        <div class="ov-k"><span class="h-2 w-2 rounded-full bg-emerald-600"></span>活跃 Token</div>
+                        <div class="ov-v text-emerald-700" id="statActive">-</div>
+                    </div>
+                    <div class="ov-cell">
+                        <div class="ov-k"><span class="h-2 w-2 rounded-full bg-teal-700"></span>今日歌曲 / 总歌曲</div>
+                        <div class="ov-v text-teal-700" id="statMusic">-</div>
+                    </div>
+                    <div class="ov-cell">
+                        <div class="ov-k"><span class="h-2 w-2 rounded-full bg-rose-600"></span>今日错误 / 总错误</div>
+                        <div class="ov-v text-rose-700" id="statErrors">-</div>
+                    </div>
                 </div>
             </div>
 
@@ -538,101 +605,10 @@
             </div>
         </div>
 
-        <!-- 模型测试面板 -->
+        <!-- 创作工作台（彻底升级的模型测试面板） -->
         <div id="panelTest" class="hidden">
-            <div class="space-y-6">
-                <div class="rounded-lg border border-border bg-background p-4">
-                    <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                        <div>
-                            <h3 class="text-lg font-semibold">模型测试</h3>
-                            <p class="mt-1 text-xs text-muted-foreground">直接使用系统当前 API Key 和当前服务地址，支持单次生成和并发请求测试。</p>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span id="testModelCount" class="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">0 个模型</span>
-                            <button onclick="loadTestModels(true)" class="inline-flex items-center justify-center rounded-md transition-colors hover:bg-accent h-8 px-3 text-sm" title="刷新模型列表">刷新模型</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="grid gap-6 lg:grid-cols-[minmax(280px,340px)_1fr]">
-                    <div class="rounded-lg border border-border bg-background hover:shadow-sm transition-shadow duration-200">
-                        <div class="border-b border-border p-4">
-                            <h4 class="text-base font-semibold">可测试模型</h4>
-                            <p class="mt-1 text-xs text-muted-foreground">已合并基础模型和别名模型。</p>
-                        </div>
-                        <div id="testModelList" class="max-h-[760px] overflow-y-auto overflow-x-hidden p-3">
-                            <div class="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-sm text-muted-foreground">打开测试页后自动加载模型。</div>
-                        </div>
-                    </div>
-
-                    <div class="space-y-6 min-w-0">
-                        <div class="rounded-lg border border-border bg-background p-5">
-                            <div class="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                                <div class="min-w-0">
-                                    <h4 id="testSelectedModelName" class="truncate text-base font-semibold">请选择模型</h4>
-                                    <p id="testSelectedModelInfo" class="mt-1 text-xs text-muted-foreground">从左侧选择任意模型后开始测试。</p>
-                                </div>
-                                <span id="testSelectedModelType" class="inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">未选择</span>
-                            </div>
-
-                            <div class="space-y-4">
-                                <div>
-                                    <label class="text-sm font-medium mb-2 block">提示词</label>
-                                    <textarea id="testPromptInput" rows="4" class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y" placeholder="描述你要生成的音乐风格、情绪、歌词主题或编曲要求">一首 90 年代城市流行风格的中文歌曲，温暖、怀旧，副歌旋律抓耳</textarea>
-                                </div>
-
-                                <div class="grid gap-4 md:grid-cols-2">
-                                    <div>
-                                        <label class="text-sm font-medium mb-2 block">并发数</label>
-                                        <input id="testConcurrencyInput" type="number" min="1" max="10000" value="10" class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                                    </div>
-                                    <div>
-                                        <label class="text-sm font-medium mb-2 block">请求次数</label>
-                                        <input id="testRequestCountInput" type="number" min="1" max="100000" value="20" class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                                    </div>
-                                </div>
-
-                                <div class="grid gap-3 md:grid-cols-2">
-                                    <button id="btnTestGenerate" onclick="runSingleModelTest()" disabled class="inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed h-9 px-4">单次生成测试</button>
-                                    <button id="btnConcurrentTest" onclick="runConcurrentModelTest()" disabled class="inline-flex items-center justify-center rounded-md border border-input bg-background hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed h-9 px-4">并发测试</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            <div class="rounded-lg border border-border bg-muted/20 p-4">
-                                <p class="text-xs font-medium text-muted-foreground">成功</p>
-                                <p id="testSuccessCount" class="mt-2 text-xl font-semibold text-green-700">0</p>
-                            </div>
-                            <div class="rounded-lg border border-border bg-muted/20 p-4">
-                                <p class="text-xs font-medium text-muted-foreground">失败</p>
-                                <p id="testFailCount" class="mt-2 text-xl font-semibold text-red-700">0</p>
-                            </div>
-                            <div class="rounded-lg border border-border bg-muted/20 p-4">
-                                <p class="text-xs font-medium text-muted-foreground">平均耗时</p>
-                                <p id="testAvgDuration" class="mt-2 text-xl font-semibold">-</p>
-                            </div>
-                            <div class="rounded-lg border border-border bg-muted/20 p-4">
-                                <p class="text-xs font-medium text-muted-foreground">总耗时</p>
-                                <p id="testTotalDuration" class="mt-2 text-xl font-semibold">-</p>
-                            </div>
-                        </div>
-
-                        <div class="rounded-lg border border-border bg-background hover:shadow-sm transition-shadow duration-200">
-                            <div class="flex items-center justify-between gap-3 border-b border-border p-4">
-                                <div>
-                                    <h4 class="text-base font-semibold">测试输出</h4>
-                                    <p id="testStatusText" class="mt-1 text-xs text-muted-foreground">等待测试。</p>
-                                </div>
-                                <button onclick="clearTestOutput()" class="inline-flex items-center justify-center rounded-md transition-colors hover:bg-accent h-8 px-3 text-sm">清空输出</button>
-                            </div>
-                            <div class="space-y-4 p-4">
-                                <pre id="testOutputLog" class="max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">准备就绪。</pre>
-                                <div id="testOutputResult" class="grid gap-3"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="workbench-shell">
+                <iframe id="studioWorkbenchFrame" class="workbench-frame" src="about:blank" title="FlowMusic Studio Workbench"></iframe>
             </div>
         </div>
 
@@ -660,10 +636,12 @@
         </div>
 
         <!-- 页脚 -->
-        <footer class="mt-12 pt-6 border-t border-border text-center text-xs text-muted-foreground">
+        <footer class="mt-8 pt-4 border-t border-border text-center text-xs text-muted-foreground">
             <p><a href="https://github.com/genz27/FlowMusic2API" target="_blank" rel="noopener noreferrer" class="no-underline hover:underline" style="color: inherit;">https://github.com/genz27/FlowMusic2API</a></p>
         </footer>
-    </main>
+            </main>
+        </div>
+    </div>
 
     <!-- 添加 Token 模态框 -->
     <div id="addModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -909,7 +887,9 @@
             {name:'其他模型',filter:()=>true}
         ];
         const TEST_FALLBACK_MODELS={
-            'lyria':'Top performing, flagship model (Lyria 3.5)',
+            'lyria-4':'Latest flagship model (Lyria 4, up to 307s)',
+            'lyria-4-fast':'Lyria 4 fast mode',
+            'lyria':'Top performing model (Lyria 3.5)',
             'lyria-fast':'Lyria 3.5 alias using FlowMusic standard mode',
             'lyria-pro':'Legacy model (Lyria 3 Pro), deeper composition reasoning',
             'lyria-pro-fast':'Legacy Lyria 3 Pro alias using FlowMusic standard mode'
@@ -917,15 +897,16 @@
         const $=(id)=>document.getElementById(id),
         checkAuth=()=>{const t=localStorage.getItem('adminToken');return t||(location.href='/login',null),t},
         apiRequest=async(url,opts={})=>{const t=checkAuth();if(!t)return null;const r=await fetch(url,{...opts,headers:{...opts.headers,Authorization:`Bearer ${t}`,'Content-Type':'application/json'}});return r.status===401?(localStorage.removeItem('adminToken'),location.href='/login',null):r},
-        loadStats=async()=>{try{const r=await apiRequest('/api/stats');if(!r)return;const d=await r.json();$('statTotal').textContent=d.total_tokens||0;$('statActive').textContent=d.active_tokens||0;$('statMusic').textContent=(d.today_music||0)+'/'+(d.total_music||0);$('statErrors').textContent=(d.today_errors||0)+'/'+(d.total_errors||0)}catch(e){console.error('加载统计失败:',e)}},
+        loadStats=async()=>{try{const r=await apiRequest('/api/stats');if(!r)return;const d=await r.json();$('statTotal').textContent=d.total_tokens||0;$('statActive').textContent=d.active_tokens||0;$('statMusic').textContent=(d.today_music||0)+'/'+(d.total_music||0);$('statErrors').textContent=(d.today_errors||0)+'/'+(d.total_errors||0);if($('sbCntTokens'))$('sbCntTokens').textContent=(d.active_tokens||0)+'/'+(d.total_tokens||0)}catch(e){console.error('加载统计失败:',e)}},
         loadTokens=async()=>{try{const r=await apiRequest('/api/tokens');if(!r)return;allTokens=await r.json();renderTokens()}catch(e){console.error('加载Token失败:',e)}},
         formatExpiry=exp=>{if(!exp)return'<span class="text-muted-foreground">-</span>';const d=new Date(exp),now=new Date(),diff=d-now;const dateStr=d.toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}).replace(/\//g,'-');const timeStr=d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});const hours=Math.floor(diff/36e5);if(diff<0)return`<span class="text-red-600 font-medium" title="已过期">已过期</span>`;if(hours<1)return`<span class="text-red-600 font-medium" title="${dateStr} ${timeStr}">${Math.floor(diff/6e4)}分钟</span>`;if(hours<24)return`<span class="text-orange-600 font-medium" title="${dateStr} ${timeStr}">${hours}小时</span>`;const days=Math.floor(diff/864e5);if(days<7)return`<span class="text-orange-600" title="${dateStr} ${timeStr}">${days}天</span>`;return`<span class="text-muted-foreground" title="${dateStr} ${timeStr}">${days}天</span>`},
         formatPlanType=type=>{if(!type)return'-';const typeMap={'chatgpt_team':'Team','chatgpt_plus':'Plus','chatgpt_pro':'Pro','chatgpt_free':'Free'};return typeMap[type]||type},
         formatPlanTypeWithTooltip=(t)=>{const tooltipText=t.subscription_end?`套餐到期: ${new Date(t.subscription_end).toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}).replace(/\//g,'-')} ${new Date(t.subscription_end).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}`:'';return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-blue-50 text-blue-700 cursor-pointer" title="${tooltipText||t.plan_title||'-'}">${formatPlanType(t.plan_type)}</span>`},
-        formatAccountType=(tier)=>{if(tier==='PAYGATE_TIER_NOT_PAID'||!tier){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-gray-100 text-gray-700">Free</span>`}if(tier==='PAYGATE_TIER_ONE'){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-blue-50 text-blue-700">Pro</span>`}if(tier==='PAYGATE_TIER_TWO'){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-purple-50 text-purple-700">Ult</span>`}return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-amber-50 text-amber-700" title="${tier}">${tier}</span>`},
+        formatAccountType=(tier)=>{const t=String(tier||'').toLowerCase();if(t==='member'||t==='paygate_tier_two'){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-teal-50 text-teal-800 border border-teal-200 font-mono" title="并发上限 16">Member·16x</span>`}if(t==='plus'||t==='paygate_tier_one'){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-blue-50 text-blue-700 border border-blue-200 font-mono" title="并发上限 12">Plus·12x</span>`}if(t==='starter'){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-amber-50 text-amber-700 border border-amber-200 font-mono" title="并发上限 8">Starter·8x</span>`}if(t==='free'||t==='paygate_tier_not_paid'||!t){return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-slate-100 text-slate-700 font-mono" title="并发上限 2">Free·2x</span>`}return`<span class="inline-flex items-center rounded px-2 py-0.5 text-xs bg-amber-50 text-amber-700 font-mono" title="${escapeLogHtml(tier)}">${escapeLogHtml(tier)}</span>`},
         formatDateTime=(ts)=>{if(!ts)return'';const d=new Date(ts);return isNaN(d.getTime())?String(ts):d.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-')},
-        renderTokenActions=t=>{const toggleLabel=t.is_active?'禁用':'启用';return`<div class="token-table-actions"><button onclick="refreshTokenAT(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-blue-50 hover:text-blue-700">刷新AT</button><button onclick="openEditModal(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-green-50 hover:text-green-700">详情</button><button onclick="toggleToken(${t.id},${t.is_active})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-accent">${toggleLabel}</button><button onclick="deleteToken(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-destructive/10 hover:text-destructive">删除</button></div>`},
-        renderTokens=()=>{const tb=$('tokenTableBody');tb.innerHTML=allTokens.map(t=>{const musicDisplay=t.music_count!==undefined?`${t.music_count||0}`:'-';const creditsDisplay=t.credits!==undefined?`${t.credits}`:'-';const accountTypeDisplay=formatAccountType(t.user_paygate_tier);const expiryDisplay=formatExpiry(t.at_expires);const tokenActions=renderTokenActions(t);return`<tr class="hover:bg-muted/20 transition-colors"><td class="py-3 px-2.5 align-middle"><div class="w-full min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-foreground" title="${escapeLogHtml(t.email||'')}">${escapeLogHtml(t.email||'-')}</div></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="inline-flex items-center rounded px-2 py-0.5 text-xs ${t.is_active?'bg-green-50 text-green-700':'bg-gray-100 text-gray-700'}">${t.is_active?'启用':'禁用'}</span></td><td class="py-3 px-2.5 text-center text-xs align-middle whitespace-nowrap">${expiryDisplay}</td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><button onclick="refreshTokenCredits(${t.id})" class="inline-flex items-center justify-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100 hover:text-blue-800" title="点击刷新余额"><span>${creditsDisplay}</span><svg class="h-3 w-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/><path d="M15 4.5l3.5 3.5L22 4.5"/></svg></button></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap">${accountTypeDisplay}</td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="text-sm font-medium">${musicDisplay}</span></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="text-sm font-medium ${Number(t.error_count||0)>0?'text-red-600':'text-foreground'}">${t.error_count||0}</span></td><td class="py-3 px-2.5 text-right align-middle">${tokenActions}</td></tr>`}).join('')},
+        renderTokenActions=t=>{const toggleLabel=t.is_active?'禁用':'启用';return`<div class="token-table-actions"><button onclick="refreshTokenAT(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-teal-50 hover:text-teal-800">刷新AT</button><button onclick="refreshTokenSubscription(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-blue-50 hover:text-blue-700">同步订阅</button><button onclick="openEditModal(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-green-50 hover:text-green-700">详情</button><button onclick="toggleToken(${t.id},${t.is_active})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-accent">${toggleLabel}</button><button onclick="deleteToken(${t.id})" class="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-destructive/10 hover:text-destructive">删除</button></div>`},
+        renderTokens=()=>{const tb=$('tokenTableBody');tb.innerHTML=allTokens.map(t=>{const musicDisplay=t.music_count!==undefined?`${t.music_count||0}`:'-';const creditsDisplay=t.credits!==undefined?`${t.credits}`:'-';const accountTypeDisplay=formatAccountType(t.subscription_tier||t.user_paygate_tier);const expiryDisplay=formatExpiry(t.at_expires);const tokenActions=renderTokenActions(t);return`<tr class="hover:bg-muted/30 transition-colors"><td class="py-3 px-2.5 align-middle"><div class="w-full min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-foreground" title="${escapeLogHtml(t.email||'')}">${escapeLogHtml(t.email||'-')}</div></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="inline-flex items-center rounded px-2 py-0.5 text-xs ${t.is_active?'bg-emerald-50 text-emerald-700':'bg-slate-100 text-slate-600'}">${t.is_active?'启用':'禁用'}</span></td><td class="py-3 px-2.5 text-center text-xs align-middle whitespace-nowrap">${expiryDisplay}</td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><button onclick="refreshTokenCredits(${t.id})" class="inline-flex items-center justify-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-sm font-medium font-mono text-teal-800 transition-colors hover:bg-teal-100" title="点击刷新余额"><span>${creditsDisplay}</span><svg class="h-3 w-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/><path d="M15 4.5l3.5 3.5L22 4.5"/></svg></button></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap">${accountTypeDisplay}</td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="text-sm font-mono font-medium">${musicDisplay}</span></td><td class="py-3 px-2.5 text-center align-middle whitespace-nowrap"><span class="text-sm font-mono font-medium ${Number(t.error_count||0)>0?'text-red-600':'text-foreground'}">${t.error_count||0}</span></td><td class="py-3 px-2.5 text-right align-middle">${tokenActions}</td></tr>`}).join('')},
+        refreshTokenSubscription=async(id)=>{try{showToast('正在同步 Google One 订阅权益...','info');const r=await apiRequest(`/api/tokens/${id}/refresh-subscription`,{method:'POST'});if(!r)return;const d=await r.json();if(d.success){showToast('订阅权益同步成功','success');await refreshTokens()}else{showToast('同步订阅失败: '+(d.detail||'未知错误'),'error')}}catch(e){showToast('同步订阅失败: '+e.message,'error')}},
         refreshTokenCredits=async(id)=>{try{showToast('正在刷新余额...','info');const r=await apiRequest(`/api/tokens/${id}/refresh-credits`,{method:'POST'});if(!r)return;const d=await r.json();if(d.success){showToast(`余额刷新成功: ${d.credits}`,'success');await refreshTokens()}else{showToast('刷新余额失败: '+(d.detail||'未知错误'),'error')}}catch(e){showToast('刷新余额失败: '+e.message,'error')}},
         refreshTokenAT=async(id)=>{try{showToast('正在更新AT...','info');const r=await apiRequest(`/api/tokens/${id}/refresh-at`,{method:'POST'});if(!r)return;const d=await r.json();if(d.success){const expiresDate=d.token.at_expires?new Date(d.token.at_expires):null;const expiresStr=expiresDate?expiresDate.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-'):'未知';showToast(`AT更新成功! 新过期时间: ${expiresStr}`,'success');await refreshTokens()}else{showToast('更新失败: '+(d.detail||'未知错误'),'error')}}catch(e){showToast('更新失败: '+e.message,'error')}},
         refreshTokens=async()=>{await loadTokens();await loadStats()},
@@ -1182,12 +1163,21 @@
         closeLogDetailModal=()=>{window.activeLogDetailId=null;resetLogMediaCache();$('logDetailModal').classList.add('hidden')},
         showToast=(m,t='info')=>{const d=document.createElement('div'),bc={success:'bg-green-600',error:'bg-destructive',info:'bg-gray-800'};d.className=`fixed bottom-4 right-4 ${bc[t]||bc.info} text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium z-50 animate-slide-up`;d.textContent=m;d.style.boxShadow='0 8px 32px rgba(0,0,0,0.2)';document.body.appendChild(d);setTimeout(()=>{d.style.opacity='0';d.style.transform='translateY(8px)';d.style.transition='all .25s ease';setTimeout(()=>d.parentNode&&document.body.removeChild(d),300)},2000)},
         logout=()=>{if(!confirm('确定要退出登录吗?'))return;localStorage.removeItem('adminToken');location.href='/login'},
-        switchTab=t=>{const cap=n=>n.charAt(0).toUpperCase()+n.slice(1);['tokens','settings','logs','test'].forEach(n=>{const active=n===t;$(`panel${cap(n)}`).classList.toggle('hidden',!active);$(`tab${cap(n)}`).classList.toggle('border-primary',active);$(`tab${cap(n)}`).classList.toggle('text-primary',active);$(`tab${cap(n)}`).classList.toggle('border-transparent',!active);$(`tab${cap(n)}`).classList.toggle('text-muted-foreground',!active)});if(t==='settings'){stopLogsAutoRefresh();loadAdminConfig();loadProxyConfig();loadCacheConfig();loadGenerationTimeout();loadCallLogicConfig();loadATAutoRefreshConfig()}else if(t==='logs'){startLogsAutoRefresh();refreshLogs()}else if(t==='test'){stopLogsAutoRefresh();initTestPanel()}else{stopLogsAutoRefresh()}};
+        switchTab=t=>{const cap=n=>n.charAt(0).toUpperCase()+n.slice(1);const titles={tokens:'Token 账号池管理',settings:'系统运行配置',logs:'请求任务日志',test:'FlowMusic 创作工作台'};['tokens','settings','logs','test'].forEach(n=>{const active=n===t;$(`panel${cap(n)}`).classList.toggle('hidden',!active);$(`tab${cap(n)}`).classList.toggle('on',active)});if($('pageTitleText'))$('pageTitleText').textContent=titles[t]||'管理控制台';if(t==='settings'){stopLogsAutoRefresh();loadAdminConfig();loadProxyConfig();loadCacheConfig();loadGenerationTimeout();loadCallLogicConfig();loadATAutoRefreshConfig()}else if(t==='logs'){startLogsAutoRefresh();refreshLogs()}else if(t==='test'){stopLogsAutoRefresh();initTestPanel()}else{stopLogsAutoRefresh()}};
 
         async function initTestPanel(){
-            attachTestModelListHandler();
-            await ensureTestAPIKey();
-            await loadTestModels();
+            const apiKey=await ensureTestAPIKey();
+            const frame=$('studioWorkbenchFrame');
+            if(frame){
+                const sync=()=>{try{frame.contentWindow&&frame.contentWindow.postMessage({type:'FLOWMUSIC_SYNC_CONFIG',apiKey:apiKey||''},location.origin)}catch(_){}};
+                if(!frame.dataset.loaded){
+                    frame.dataset.loaded='1';
+                    frame.onload=sync;
+                    frame.src='/test?embed=1';
+                }else{
+                    sync();
+                }
+            }
         }
 
         async function ensureTestAPIKey(){

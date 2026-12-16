@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS guest_usage (
 
 CREATE INDEX IF NOT EXISTS idx_accounts_active_used ON accounts(is_active, last_used_at, id);
 CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_request_logs_status_updated ON request_logs(status_code, updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_guest_usage_date ON guest_usage(date);
 `
 
@@ -296,5 +297,6 @@ CREATE TABLE IF NOT EXISTS guest_usage (
 
 CREATE INDEX IF NOT EXISTS idx_accounts_active_used ON accounts(is_active, last_used_at, id);
 CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_request_logs_status_updated ON request_logs(status_code, updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_guest_usage_date ON guest_usage(date);
 `

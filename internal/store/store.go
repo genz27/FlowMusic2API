@@ -7,22 +7,90 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"flowmusic2api/internal/config"
+	"flowmusic2api/internal/domain"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"golang.org/x/sync/singleflight"
 	_ "modernc.org/sqlite"
 )
 
 var ErrNotFound = errors.New("not found")
 
+const postgresCacheTTL = 2 * time.Second
+
+type cachedItem[T any] struct {
+	val       T
+	expiresAt int64
+}
+
 type Store struct {
 	cfg     config.Config
 	db      *sql.DB
+	readDB  *sql.DB
 	dialect string
+
+	bindCache sync.Map
+	sf        singleflight.Group
+
+	adminCfgCache   atomic.Pointer[cachedItem[domain.AdminConfig]]
+	cacheCfgCache   atomic.Pointer[cachedItem[domain.CacheConfig]]
+	genCfgCache     atomic.Pointer[cachedItem[domain.GenerationConfig]]
+	refreshCfgCache atomic.Pointer[cachedItem[domain.TokenRefreshConfig]]
+	proxyCfgCache   atomic.Pointer[cachedItem[domain.ProxyConfig]]
+	callCfgCache    atomic.Pointer[cachedItem[domain.CallLogicConfig]]
+	activeAccCache  atomic.Pointer[cachedItem[[]domain.Account]]
+}
+
+func sqliteDSN(raw string) (dsn string, sharedMemory bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == ":memory:" || strings.Contains(trimmed, "mode=memory") {
+		return trimmed, true
+	}
+	pragmas := "_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)"
+	if strings.Contains(trimmed, "?") {
+		return trimmed + "&" + pragmas, false
+	}
+	return trimmed + "?" + pragmas, false
+}
+
+func (s *Store) reader() *sql.DB {
+	if s.readDB != nil {
+		return s.readDB
+	}
+	return s.db
+}
+
+func (s *Store) cacheExpiry() int64 {
+	if s.dialect == "postgres" {
+		return time.Now().Add(postgresCacheTTL).UnixNano()
+	}
+	return 0
+}
+
+func cacheValid(expiresAt int64) bool {
+	return expiresAt == 0 || time.Now().UnixNano() < expiresAt
+}
+
+func (s *Store) invalidateAllCaches() {
+	s.adminCfgCache.Store(nil)
+	s.cacheCfgCache.Store(nil)
+	s.genCfgCache.Store(nil)
+	s.refreshCfgCache.Store(nil)
+	s.proxyCfgCache.Store(nil)
+	s.callCfgCache.Store(nil)
+	s.activeAccCache.Store(nil)
+}
+
+func (s *Store) InvalidateActiveAccountsCache() {
+	s.activeAccCache.Store(nil)
 }
 
 func New(ctx context.Context, cfg config.Config) (*Store, error) {
@@ -38,13 +106,17 @@ func New(ctx context.Context, cfg config.Config) (*Store, error) {
 	}
 
 	dsn := strings.TrimSpace(cfg.DatabaseURL)
+	var isMemory bool
 	if dialect == "sqlite" {
 		if dsn == "" {
 			dsn = filepath.Join(cfg.DataDir, "flowmusic2api.db")
 		}
-		if err := os.MkdirAll(filepath.Dir(dsn), 0o755); err != nil {
-			return nil, err
+		if dsn != ":memory:" && !strings.Contains(dsn, "mode=memory") {
+			if err := os.MkdirAll(filepath.Dir(dsn), 0o755); err != nil {
+				return nil, err
+			}
 		}
+		dsn, isMemory = sqliteDSN(dsn)
 	}
 
 	driver := dialect
@@ -55,24 +127,78 @@ func New(ctx context.Context, cfg config.Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	var readDB *sql.DB
 	if dialect == "sqlite" {
-		db.SetMaxOpenConns(4)
-		db.SetMaxIdleConns(4)
-	} else if cfg.PostgresMaxOpenConns > 0 {
-		db.SetMaxOpenConns(cfg.PostgresMaxOpenConns)
+		// Serialize SQLite writes through a single pooled writer connection to
+		// eliminate SQLITE_BUSY write-lock contention completely, while serving
+		// concurrent WAL reads from a multi-connection reader pool.
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+		db.SetConnMaxLifetime(0)
+		if !isMemory {
+			readDB, err = sql.Open(driver, dsn)
+			if err != nil {
+				_ = db.Close()
+				return nil, err
+			}
+			readConns := runtime.NumCPU()
+			if readConns < 4 {
+				readConns = 4
+			}
+			if readConns > 32 {
+				readConns = 32
+			}
+			readDB.SetMaxOpenConns(readConns)
+			readDB.SetMaxIdleConns(readConns)
+			readDB.SetConnMaxLifetime(0)
+		}
+	} else {
+		maxOpen := cfg.PostgresMaxOpenConns
+		if maxOpen <= 0 {
+			maxOpen = 32
+		}
+		db.SetMaxOpenConns(maxOpen)
+		maxIdle := maxOpen / 2
+		if maxIdle < 4 {
+			maxIdle = maxOpen
+		}
+		db.SetMaxIdleConns(maxIdle)
+		db.SetConnMaxLifetime(30 * time.Minute)
+		db.SetConnMaxIdleTime(5 * time.Minute)
 	}
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
+		if readDB != nil {
+			_ = readDB.Close()
+		}
 		return nil, err
 	}
-	return &Store{cfg: cfg, db: db, dialect: dialect}, nil
+	if readDB != nil {
+		if err := readDB.PingContext(ctx); err != nil {
+			_ = db.Close()
+			_ = readDB.Close()
+			return nil, err
+		}
+	}
+	return &Store{cfg: cfg, db: db, readDB: readDB, dialect: dialect}, nil
 }
 
 func (s *Store) Close() error {
-	if s == nil || s.db == nil {
+	if s == nil {
 		return nil
 	}
-	return s.db.Close()
+	var firstErr error
+	if s.readDB != nil && s.readDB != s.db {
+		if err := s.readDB.Close(); err != nil {
+			firstErr = err
+		}
+	}
+	if s.db != nil {
+		if err := s.db.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (s *Store) Ping(ctx context.Context) error {
@@ -104,6 +230,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("apply schema index: %w\n%s", err, stmt)
 		}
 	}
+	s.invalidateAllCaches()
 	return nil
 }
 
@@ -309,18 +436,27 @@ func (s *Store) bind(query string) string {
 	if s.dialect != "postgres" {
 		return query
 	}
+	if cached, ok := s.bindCache.Load(query); ok {
+		return cached.(string)
+	}
+	if !strings.ContainsRune(query, '?') {
+		return query
+	}
 	var b strings.Builder
+	b.Grow(len(query) + 16)
 	idx := 1
-	for _, r := range query {
-		if r == '?' {
+	for i := 0; i < len(query); i++ {
+		if query[i] == '?' {
 			b.WriteByte('$')
 			b.WriteString(strconv.Itoa(idx))
 			idx++
 			continue
 		}
-		b.WriteRune(r)
+		b.WriteByte(query[i])
 	}
-	return b.String()
+	bound := b.String()
+	s.bindCache.Store(query, bound)
+	return bound
 }
 
 func splitSQL(text string) []string {

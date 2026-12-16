@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -526,6 +527,109 @@ func TestNormalizeS3Endpoint(t *testing.T) {
 	}
 	if _, _, err := normalizeS3Endpoint("https://example.test/path", true); err == nil {
 		t.Fatalf("normalizeS3Endpoint() error = nil, want path error")
+	}
+}
+
+func TestCacheURLSingleflightDeduplicatesConcurrentDownloads(t *testing.T) {
+	var downloads atomic.Int32
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		time.Sleep(60 * time.Millisecond)
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("shared audio bytes"))
+	}))
+	t.Cleanup(media.Close)
+
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:         dir,
+		CacheDir:        filepath.Join(dir, "tmp"),
+		DatabaseDriver:  "sqlite",
+		DatabaseURL:     filepath.Join(dir, "flowmusic2api.db"),
+		UpstreamTimeout: 2 * time.Second,
+	}
+	ctx := context.Background()
+	db, err := store.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("store.New() error = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	if err := db.EnsureDefaults(ctx); err != nil {
+		t.Fatalf("EnsureDefaults() error = %v", err)
+	}
+	if err := db.UpdateCacheConfig(ctx, domain.CacheConfig{
+		Enabled:     true,
+		StorageMode: "local",
+		BaseURL:     "https://cdn.example.test",
+	}); err != nil {
+		t.Fatalf("UpdateCacheConfig() error = %v", err)
+	}
+
+	cache := NewCache(cfg, db, media.Client())
+	t.Cleanup(cache.CloseIdleConnections)
+
+	const workers = 8
+	var wg sync.WaitGroup
+	refs := make([]domain.MediaRef, workers)
+	errs := make([]error, workers)
+	targetURL := media.URL + "/dedup.mp3"
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			refs[idx], errs[idx] = cache.CacheURL(ctx, targetURL)
+		}(i)
+	}
+	wg.Wait()
+
+	if got := downloads.Load(); got != 1 {
+		t.Fatalf("upstream download count = %d, want 1 (singleflight dedup)", got)
+	}
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("worker %d error = %v", i, errs[i])
+		}
+		if refs[i].URL == "" || refs[i].URL != refs[0].URL {
+			t.Fatalf("worker %d URL = %q, want %q", i, refs[i].URL, refs[0].URL)
+		}
+	}
+}
+
+func TestCacheURLS3ClientPoolReusesClient(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:         dir,
+		CacheDir:        filepath.Join(dir, "tmp"),
+		DatabaseDriver:  "sqlite",
+		DatabaseURL:     filepath.Join(dir, "flowmusic2api.db"),
+		UpstreamTimeout: time.Second,
+	}
+	cache := NewCache(cfg, nil, nil)
+	t.Cleanup(cache.CloseIdleConnections)
+
+	cacheCfg := domain.CacheConfig{
+		StorageMode:      "s3",
+		S3Endpoint:       "http://127.0.0.1:9000",
+		S3Region:         "us-east-1",
+		S3Bucket:         "bucket",
+		S3AccessKey:      "ak",
+		S3SecretKey:      "sk",
+		S3UseSSL:         false,
+		S3ForcePathStyle: true,
+	}
+	c1, b1, err := cache.s3Client(context.Background(), &cacheCfg)
+	if err != nil {
+		t.Fatalf("s3Client(1) error = %v", err)
+	}
+	c2, b2, err := cache.s3Client(context.Background(), &cacheCfg)
+	if err != nil {
+		t.Fatalf("s3Client(2) error = %v", err)
+	}
+	if c1 != c2 || b1 != "bucket" || b2 != "bucket" {
+		t.Fatalf("expected pooled S3 client reuse, got %p (%q) != %p (%q)", c1, b1, c2, b2)
 	}
 }
 

@@ -105,7 +105,10 @@ func (s *Server) handleTestCacheConfig(w http.ResponseWriter, r *http.Request) {
 	testCfg.StorageMode = storageMode
 
 	start := time.Now()
-	cache := storage.NewCache(s.cfg, s.db, svc.NewHTTPClient(s.cfg, s.cfg.DefaultProxyURL))
+	testHTTP := svc.NewHTTPClient(s.cfg, s.cfg.DefaultProxyURL)
+	defer testHTTP.CloseIdleConnections()
+	cache := storage.NewCache(s.cfg, s.db, testHTTP)
+	defer cache.CloseIdleConnections()
 	ref, err := cache.TestConfig(r.Context(), &testCfg)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -388,7 +391,17 @@ func (s *Server) handleActiveLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+const staleFinalizeInterval = 30 * time.Second
+
 func (s *Server) finalizeStaleActiveLogs(ctx context.Context) {
+	nowNS := time.Now().UnixNano()
+	lastNS := s.lastStaleFinalizeNS.Load()
+	if lastNS > 0 && nowNS-lastNS < int64(staleFinalizeInterval) {
+		return
+	}
+	if !s.lastStaleFinalizeNS.CompareAndSwap(lastNS, nowNS) {
+		return
+	}
 	staleAfter := s.cfg.GenerationTimeout
 	if dbCfg, err := s.db.GetGenerationConfig(ctx); err == nil && dbCfg != nil {
 		totalSeconds := dbCfg.Timeout
@@ -471,6 +484,7 @@ func (s *Server) handleProxyTest(w http.ResponseWriter, r *http.Request) {
 		targetURL = "https://www.flowmusic.app/"
 	}
 	client := svc.NewHTTPClient(s.cfg, req.ProxyURL)
+	defer client.CloseIdleConnections()
 	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error(), "elapsed_ms": time.Since(start).Milliseconds()})
@@ -491,26 +505,59 @@ func (s *Server) handleProxyTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var (
+	precomputedModelsJSON       []byte
+	precomputedModelAliasesJSON []byte
+	precomputedModelDetailJSON  map[string][]byte
+	precomputedBaseModels       []map[string]any
+)
+
+func init() {
+	precomputedBaseModels = buildFlowMusicModels(false)
+	allModels := buildFlowMusicModels(true)
+	precomputedModelsJSON, _ = json.Marshal(map[string]any{"object": "list", "data": precomputedBaseModels})
+	precomputedModelAliasesJSON, _ = json.Marshal(map[string]any{"object": "list", "data": allModels})
+	precomputedModelDetailJSON = make(map[string][]byte, len(allModels))
+	for _, model := range allModels {
+		id := strings.ToLower(fmt.Sprint(model["id"]))
+		if raw, err := json.Marshal(model); err == nil {
+			precomputedModelDetailJSON[id] = raw
+		}
+	}
+}
+
+func writePrecomputedJSON(w http.ResponseWriter, status int, payload []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(payload)
+}
+
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
-	models := flowMusicModels(false)
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": models})
+	writePrecomputedJSON(w, http.StatusOK, precomputedModelsJSON)
 }
 
 func (s *Server) handleListModelAliases(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": flowMusicModels(true)})
+	writePrecomputedJSON(w, http.StatusOK, precomputedModelAliasesJSON)
 }
 
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
-	modelID := strings.TrimSpace(chi.URLParam(r, "modelID"))
-	model, ok := flowMusicModel(modelID)
+	modelID := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "modelID")))
+	payload, ok := precomputedModelDetailJSON[modelID]
 	if !ok {
-		writeOpenAIError(w, http.StatusNotFound, fmt.Errorf("model %q not found", modelID))
+		writeOpenAIError(w, http.StatusNotFound, fmt.Errorf("model %q not found", strings.TrimSpace(chi.URLParam(r, "modelID"))))
 		return
 	}
-	writeJSON(w, http.StatusOK, model)
+	writePrecomputedJSON(w, http.StatusOK, payload)
 }
 
 func flowMusicModels(includeAliases bool) []map[string]any {
+	if !includeAliases {
+		return precomputedBaseModels
+	}
+	return buildFlowMusicModels(true)
+}
+
+func buildFlowMusicModels(includeAliases bool) []map[string]any {
 	modelDefs := domain.GenerationModels()
 	models := make([]map[string]any, 0, len(modelDefs))
 	for _, model := range modelDefs {
@@ -537,16 +584,6 @@ func flowMusicModels(includeAliases bool) []map[string]any {
 	return models
 }
 
-func flowMusicModel(modelID string) (map[string]any, bool) {
-	modelID = strings.ToLower(strings.TrimSpace(modelID))
-	for _, model := range flowMusicModels(true) {
-		if strings.ToLower(fmt.Sprint(model["id"])) == modelID {
-			return model, true
-		}
-	}
-	return nil, false
-}
-
 func (s *Server) handleSora2Activate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": false,
@@ -563,9 +600,18 @@ func (s *Server) handleYun139Unsupported(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleGuestConfig(w http.ResponseWriter, r *http.Request) {
-	enabled := s.guestTrialEnabled(r)
-	maxDaily := s.guestMaxDaily(r)
-	globalMax := s.guestGlobalMaxDaily(r)
+	cfg, _ := s.db.GetAdminConfigSnapshot(r.Context())
+	enabled := cfg != nil && cfg.GuestTrialEnabled
+	maxDaily := 0
+	globalMax := 0
+	if cfg != nil {
+		if cfg.MaxDailyGuestUses > 0 {
+			maxDaily = cfg.MaxDailyGuestUses
+		}
+		if cfg.GuestGlobalDailyLimit > 0 {
+			globalMax = cfg.GuestGlobalDailyLimit
+		}
+	}
 	remaining := 0
 	globalRemaining := 0
 	if enabled && maxDaily > 0 {
@@ -593,11 +639,12 @@ func (s *Server) handleGuestConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGuestChatCompletions(w http.ResponseWriter, r *http.Request) {
-	if !s.guestTrialEnabled(r) {
+	cfg, _ := s.db.GetAdminConfigSnapshot(r.Context())
+	if cfg == nil || !cfg.GuestTrialEnabled {
 		writeOpenAIError(w, http.StatusForbidden, fmt.Errorf("guest trial is disabled"))
 		return
 	}
-	if s.guestDailyLimitReached(r) {
+	if s.guestDailyLimitReachedWithCfg(r, cfg) {
 		writeOpenAIError(w, http.StatusTooManyRequests, fmt.Errorf("daily guest trial limit reached"))
 		return
 	}
@@ -612,11 +659,12 @@ func (s *Server) handleGuestChatCompletions(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleGuestAudioGenerations(w http.ResponseWriter, r *http.Request) {
-	if !s.guestTrialEnabled(r) {
+	cfg, _ := s.db.GetAdminConfigSnapshot(r.Context())
+	if cfg == nil || !cfg.GuestTrialEnabled {
 		writeOpenAIError(w, http.StatusForbidden, fmt.Errorf("guest trial is disabled"))
 		return
 	}
-	if s.guestDailyLimitReached(r) {
+	if s.guestDailyLimitReachedWithCfg(r, cfg) {
 		writeOpenAIError(w, http.StatusTooManyRequests, fmt.Errorf("daily guest trial limit reached"))
 		return
 	}
@@ -725,11 +773,21 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	responseID := "chatcmpl-flowmusic-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	created := time.Now().Unix()
+	useStudio := req.hasStudioParams()
 	if req.Stream {
+		if useStudio {
+			s.streamChatCompletionStudio(r.Context(), w, responseID, created, model, req.toStudioRequest(prompt, model))
+			return
+		}
 		s.streamChatCompletionGeneration(r.Context(), w, responseID, created, model, prompt)
 		return
 	}
-	out, err := s.generation.Generate(r.Context(), prompt, model)
+	var out svc.GenerationOutput
+	if useStudio {
+		out, err = s.studio.GenerateMusic(r.Context(), req.toStudioRequest(prompt, model), nil)
+	} else {
+		out, err = s.generation.Generate(r.Context(), prompt, model)
+	}
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadGateway, err)
 		return
@@ -754,6 +812,32 @@ func normalizeGenerationModel(modelID string) (string, error) {
 		return "", fmt.Errorf("model %q not found", modelID)
 	}
 	return model.ID, nil
+}
+
+func (s *Server) streamChatCompletionStudio(ctx context.Context, w http.ResponseWriter, responseID string, created int64, model string, req svc.StudioGenerateRequest) {
+	stream := newChatCompletionStream(w)
+	stream.writeChunk(responseID, created, model, map[string]any{"role": "assistant"}, nil)
+	stream.flush()
+
+	lastProgress := ""
+	out, err := s.studio.GenerateMusic(ctx, req, func(progress svc.GenerationProgress) {
+		message := strings.TrimSpace(progress.Message)
+		if message == "" || message == lastProgress {
+			return
+		}
+		lastProgress = message
+		if progress.Progress > 0 {
+			message = fmt.Sprintf("[%d%%] %s", progress.Progress, message)
+		}
+		stream.writeReasoningChunk(responseID, created, model, message+"\n")
+	})
+	if err != nil {
+		stream.writeError(err)
+		stream.done()
+		return
+	}
+	stream.writeChunk(responseID, created, model, map[string]any{"content": renderGenerationMarkdown(out)}, "stop")
+	stream.done()
 }
 
 func (s *Server) streamChatCompletionGeneration(ctx context.Context, w http.ResponseWriter, responseID string, created int64, model, prompt string) {
@@ -823,7 +907,9 @@ func (s *chatCompletionStream) writeChunk(responseID string, created int64, mode
 		"choices": []map[string]any{{"delta": delta, "index": 0, "finish_reason": finishReason}},
 	}
 	data, _ := json.Marshal(chunk)
-	_, _ = s.writer.WriteString("data: " + string(data) + "\n\n")
+	_, _ = s.writer.WriteString("data: ")
+	_, _ = s.writer.Write(data)
+	_, _ = s.writer.WriteString("\n\n")
 }
 
 func (s *chatCompletionStream) writeReasoningChunk(responseID string, created int64, model string, content string) {
@@ -843,7 +929,9 @@ func (s *chatCompletionStream) writeError(err error) {
 		},
 	}
 	data, _ := json.Marshal(payload)
-	_, _ = s.writer.WriteString("data: " + string(data) + "\n\n")
+	_, _ = s.writer.WriteString("data: ")
+	_, _ = s.writer.Write(data)
+	_, _ = s.writer.WriteString("\n\n")
 	s.flush()
 }
 
@@ -853,9 +941,55 @@ func (s *chatCompletionStream) done() {
 }
 
 type chatCompletionRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
+	Model            string           `json:"model"`
+	Messages         []chatMessage    `json:"messages"`
+	Stream           bool             `json:"stream"`
+	Mode             string           `json:"mode,omitempty"`
+	Protocol         string           `json:"protocol,omitempty"`
+	Title            string           `json:"title,omitempty"`
+	Lyrics           string           `json:"lyrics,omitempty"`
+	BPM              int              `json:"bpm,omitempty"`
+	DurationSeconds  int              `json:"duration_seconds,omitempty"`
+	Instrumental     bool             `json:"instrumental,omitempty"`
+	Seed             *int64           `json:"seed,omitempty"`
+	PromptStrength   *float64         `json:"prompt_strength,omitempty"`
+	ImageID          string           `json:"image_id,omitempty"`
+	ReferenceClipIDs []string         `json:"reference_clip_ids,omitempty"`
+	RegionEdits      []svc.RegionEdit `json:"region_edits,omitempty"`
+}
+
+func (r chatCompletionRequest) hasStudioParams() bool {
+	return strings.TrimSpace(r.Mode) != "" ||
+		strings.TrimSpace(r.Protocol) != "" ||
+		strings.TrimSpace(r.Title) != "" ||
+		strings.TrimSpace(r.Lyrics) != "" ||
+		r.BPM > 0 ||
+		r.DurationSeconds > 0 ||
+		r.Instrumental ||
+		r.Seed != nil ||
+		r.PromptStrength != nil ||
+		strings.TrimSpace(r.ImageID) != "" ||
+		len(r.ReferenceClipIDs) > 0 ||
+		len(r.RegionEdits) > 0
+}
+
+func (r chatCompletionRequest) toStudioRequest(prompt, model string) svc.StudioGenerateRequest {
+	return svc.StudioGenerateRequest{
+		Prompt:           prompt,
+		Model:            model,
+		Mode:             r.Mode,
+		Protocol:         r.Protocol,
+		Title:            r.Title,
+		Lyrics:           r.Lyrics,
+		BPM:              r.BPM,
+		DurationSeconds:  r.DurationSeconds,
+		Instrumental:     r.Instrumental,
+		Seed:             r.Seed,
+		PromptStrength:   r.PromptStrength,
+		ImageID:          r.ImageID,
+		ReferenceClipIDs: r.ReferenceClipIDs,
+		RegionEdits:      r.RegionEdits,
+	}
 }
 
 type chatMessage struct {
@@ -1530,7 +1664,7 @@ func apiKeyFromRequest(r *http.Request) string {
 			return value
 		}
 	}
-	return strings.TrimSpace(r.URL.Query().Get("key"))
+	return firstNonEmpty(r.URL.Query().Get("key"), r.URL.Query().Get("api_key"))
 }
 
 func firstNonEmpty(values ...string) string {

@@ -29,6 +29,26 @@ type GenerationModel struct {
 
 var generationModels = []GenerationModel{
 	{
+		ID:                 "lyria-4",
+		Name:               "Lyria 4",
+		Description:        "Next-generation model (Lyria 4)",
+		FlowMusicModelName: "producer:standard",
+		FlowMusicMode:      "standard",
+		SelectedModel:      "Lyria 4",
+		GhostwriterVersion: "standard",
+		Aliases:            []string{"lyria4", "lyria-4.0", "lyria-4-standard"},
+	},
+	{
+		ID:                 "lyria-4-fast",
+		Name:               "Lyria 4 Fast",
+		Description:        "Lyria 4 fast agent mode",
+		FlowMusicModelName: "producer:fast",
+		FlowMusicMode:      "standard",
+		SelectedModel:      "Lyria 4",
+		GhostwriterVersion: "standard",
+		Aliases:            []string{"lyria4-fast"},
+	},
+	{
 		ID:                 "lyria",
 		Name:               "Lyria 3.5",
 		Description:        "Top performing, flagship model (Lyria 3.5)",
@@ -70,6 +90,18 @@ var generationModels = []GenerationModel{
 	},
 }
 
+var generationModelIndex map[string]GenerationModel
+
+func init() {
+	generationModelIndex = make(map[string]GenerationModel, len(generationModels)*4)
+	for _, model := range generationModels {
+		generationModelIndex[NormalizeGenerationModelID(model.ID)] = model
+		for _, alias := range model.Aliases {
+			generationModelIndex[NormalizeGenerationModelID(alias)] = model
+		}
+	}
+}
+
 func GenerationModels() []GenerationModel {
 	out := make([]GenerationModel, len(generationModels))
 	for i, model := range generationModels {
@@ -84,17 +116,25 @@ func ResolveGenerationModel(modelID string) (GenerationModel, bool) {
 	if normalized == "" {
 		normalized = DefaultGenerationModelID
 	}
-	for _, model := range generationModels {
-		if model.ID == normalized {
-			return model, true
-		}
-		for _, alias := range model.Aliases {
-			if NormalizeGenerationModelID(alias) == normalized {
-				return model, true
-			}
-		}
+	model, ok := generationModelIndex[normalized]
+	return model, ok
+}
+
+// TierMaxConcurrency returns FlowMusic's native simultaneous generation limit
+// per subscription tier. Unknown/unclassified accounts conservatively default to 1.
+func TierMaxConcurrency(tier string) int {
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "member", "ultra", "member-monthly", "member-yearly", "member-2x-monthly":
+		return 16
+	case "plus", "pro", "plus-monthly", "plus-yearly":
+		return 12
+	case "starter", "starter-monthly", "starter-yearly":
+		return 8
+	case "free":
+		return 2
+	default:
+		return 1
 	}
-	return GenerationModel{}, false
 }
 
 func NormalizeGenerationModelID(modelID string) string {

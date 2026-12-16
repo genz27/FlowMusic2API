@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"flowmusic2api/internal/config"
@@ -19,17 +21,30 @@ import (
 )
 
 type Server struct {
-	cfg        config.Config
-	db         *store.Store
-	flow       *service.FlowMusicClient
-	accounts   *service.AccountService
-	generation *service.GenerationService
-	guestMu    sync.Mutex
-	guestBusy  map[string]int
+	cfg                 config.Config
+	db                  *store.Store
+	flow                *service.FlowMusicClient
+	accounts            *service.AccountService
+	generation          *service.GenerationService
+	studio              *service.StudioService
+	adminJWTSecretBytes []byte
+	lastStaleFinalizeNS atomic.Int64
+	guestMu             sync.Mutex
+	guestBusy           map[string]int
 }
 
 func New(cfg config.Config, db *store.Store, flow *service.FlowMusicClient, accounts *service.AccountService, generation *service.GenerationService) *Server {
-	return &Server{cfg: cfg, db: db, flow: flow, accounts: accounts, generation: generation, guestBusy: make(map[string]int)}
+	var cacheRef = generation.Cache()
+	return &Server{
+		cfg:                 cfg,
+		db:                  db,
+		flow:                flow,
+		accounts:            accounts,
+		generation:          generation,
+		studio:              service.NewStudioService(cfg, db, accounts, flow, cacheRef, generation),
+		adminJWTSecretBytes: []byte(cfg.AdminJWTSecret),
+		guestBusy:           make(map[string]int),
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -66,7 +81,10 @@ func (s *Server) Handler() http.Handler {
 		ar.Get("/api/tokens/{tokenID}", s.handleGetToken)
 		ar.Post("/api/tokens/{tokenID}/test", s.handleTestToken)
 		ar.Post("/api/tokens/{tokenID}/refresh-credits", s.handleRefreshCredits)
+		ar.Post("/api/tokens/{tokenID}/refresh-subscription", s.handleAdminRefreshSubscription)
+		ar.Get("/api/tokens/{tokenID}/billing-summary", s.handleAdminBillingSummary)
 		ar.Post("/api/tokens/{tokenID}/refresh-at", s.handleRefreshAT)
+		ar.Get("/api/models/upstream", s.handleStudioUpstreamModels)
 		ar.Post("/api/tokens/{tokenID}/enable", s.handleEnableToken)
 		ar.Post("/api/tokens/{tokenID}/disable", s.handleDisableToken)
 		ar.Put("/api/tokens/{tokenID}/status", s.handleUpdateTokenStatus)
@@ -112,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	r.Group(func(pr chi.Router) {
 		pr.Use(s.apiKeyAuthMiddleware)
 		pr.Get("/v1/models/aliases", s.handleListModelAliases)
+		pr.Get("/v1/models/upstream", s.handleStudioUpstreamModels)
 		pr.Get("/v1/models/{modelID}", s.handleGetModel)
 		pr.Post("/v1/chat/completions", s.handleChatCompletions)
 		pr.Post("/v1/audio/generations", s.handleAudioGenerations)
@@ -119,12 +138,37 @@ func (s *Server) Handler() http.Handler {
 		pr.Post("/v1/music/generations", s.handleAudioGenerations)
 		pr.Post("/v1/audio/speech", s.handleAudioGenerations)
 		pr.Post("/v1/music/results", s.handleMusicResults)
+
+		// Studio capabilities: Direct Tool-Call / Mono / Edit / Upload / Stems / Download / Cover / Veo Video / Settings / RealTime WS
+		pr.Post("/v1/music/generate", s.handleStudioGenerate)
+		pr.Post("/v1/music/edit", s.handleStudioEdit)
+		pr.Post("/v1/music/upload", s.handleStudioUploadAudio)
+		pr.Post("/v1/music/stems", s.handleStudioSplitStems)
+		pr.Get("/v1/music/clips", s.handleStudioListClips)
+		pr.Get("/v1/music/clips/{clipID}", s.handleStudioGetClip)
+		pr.Get("/v1/music/clips/{clipID}/stems", s.handleStudioSplitStems)
+		pr.Get("/v1/music/clips/{clipID}/download", s.handleStudioDownloadAudio)
+		pr.Post("/v1/music/clips/batch-download", s.handleStudioBatchDownload)
+		pr.Post("/v1/music/clips/{clipID}/remove-vocals", s.handleStudioRemoveVocals)
+		pr.Get("/v1/music/clips/{clipID}/transcription", s.handleStudioClipTranscription)
+		pr.Get("/v1/music/clips/{clipID}/lyrics-timestamps", s.handleStudioClipLyricsTimestamps)
+		pr.Post("/v1/images/generations", s.handleStudioGenerateCover)
+		pr.Post("/v1/music/cover", s.handleStudioGenerateCover)
+		pr.Post("/v1/video/generate", s.handleStudioGenerateVideo)
+		pr.Post("/v1/video/clip", s.handleStudioGenerateClipVideo)
+		pr.Get("/v1/video/status/{jobID}", s.handleStudioVideoStatus)
+		pr.Get("/v1/music-video/{videoID}/status", s.handleStudioMusicVideoStatus)
+		pr.Get("/v1/music-video/quota", s.handleStudioSocialVideoQuota)
+		pr.Get("/v1/account/settings", s.handleStudioGetAccountSettings)
+		pr.Patch("/v1/account/settings", s.handleStudioUpdateAccountSettings)
+		pr.Get("/v1/realtime/music", s.handleRealtimeMusicWS)
+		pr.Get("/v1/realtime/voice", s.handleRealtimeVoiceWS)
 	})
 	return r
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.db.GetAdminConfig(r.Context())
+	cfg, err := s.db.GetAdminConfigSnapshot(r.Context())
 	if err != nil || cfg == nil || !cfg.GuestTrialEnabled {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
@@ -133,44 +177,35 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) guestTrialEnabled(r *http.Request) bool {
-	cfg, err := s.db.GetAdminConfig(r.Context())
+	cfg, err := s.db.GetAdminConfigSnapshot(r.Context())
 	return err == nil && cfg != nil && cfg.GuestTrialEnabled
 }
 
-func (s *Server) guestMaxDaily(r *http.Request) int {
-	cfg, err := s.db.GetAdminConfig(r.Context())
-	if err != nil || cfg == nil || cfg.MaxDailyGuestUses <= 0 {
-		return 0
+func (s *Server) guestDailyLimitReachedWithCfg(r *http.Request, cfg *domain.AdminConfig) bool {
+	if cfg == nil {
+		return false
 	}
-	return cfg.MaxDailyGuestUses
-}
-
-func (s *Server) guestGlobalMaxDaily(r *http.Request) int {
-	cfg, err := s.db.GetAdminConfig(r.Context())
-	if err != nil || cfg == nil || cfg.GuestGlobalDailyLimit <= 0 {
-		return 0
-	}
-	return cfg.GuestGlobalDailyLimit
-}
-
-func (s *Server) guestDailyLimitReached(r *http.Request) bool {
-	// Check per-IP limit
-	maxDaily := s.guestMaxDaily(r)
-	if maxDaily > 0 {
+	if cfg.MaxDailyGuestUses > 0 {
 		used, err := s.db.GetTodayGuestUsage(r.Context(), guestClientKey(r))
-		if err == nil && used >= maxDaily {
+		if err == nil && used >= cfg.MaxDailyGuestUses {
 			return true
 		}
 	}
-	// Check global limit
-	globalMax := s.guestGlobalMaxDaily(r)
-	if globalMax > 0 {
+	if cfg.GuestGlobalDailyLimit > 0 {
 		globalUsed, err := s.db.GetTodayGlobalGuestUsage(r.Context())
-		if err == nil && globalUsed >= globalMax {
+		if err == nil && globalUsed >= cfg.GuestGlobalDailyLimit {
 			return true
 		}
 	}
 	return false
+}
+
+func (s *Server) guestDailyLimitReached(r *http.Request) bool {
+	cfg, err := s.db.GetAdminConfigSnapshot(r.Context())
+	if err != nil {
+		return false
+	}
+	return s.guestDailyLimitReachedWithCfg(r, cfg)
 }
 
 func (s *Server) incrementGuestUsage(r *http.Request) {
@@ -258,13 +293,13 @@ func (s *Server) adminAuthMiddleware(next http.Handler) http.Handler {
 
 func (s *Server) apiKeyAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg, err := s.db.GetAdminConfig(r.Context())
+		cfg, err := s.db.GetAdminConfigSnapshot(r.Context())
 		if err != nil || cfg == nil {
 			writeOpenAIError(w, http.StatusUnauthorized, fmt.Errorf("api key unavailable"))
 			return
 		}
 		key := apiKeyFromRequest(r)
-		if key != cfg.APIKey {
+		if len(key) != len(cfg.APIKey) || subtle.ConstantTimeCompare([]byte(key), []byte(cfg.APIKey)) != 1 {
 			writeOpenAIError(w, http.StatusUnauthorized, fmt.Errorf("invalid api key"))
 			return
 		}

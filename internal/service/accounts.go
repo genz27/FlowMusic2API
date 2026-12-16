@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -11,20 +12,73 @@ import (
 	"flowmusic2api/internal/config"
 	"flowmusic2api/internal/domain"
 	"flowmusic2api/internal/store"
+
+	"golang.org/x/sync/singleflight"
 )
 
+const maxConcurrentTokenRefreshes = 8
+
+type leaseEntry struct {
+	token     uint64
+	expiresAt time.Time
+}
+
 type AccountService struct {
-	cfg          config.Config
-	db           *store.Store
-	client       *FlowMusicClient
-	leaseMu      sync.Mutex
-	leases       map[int64]time.Time
-	refreshMu    sync.Mutex
-	refreshLocks map[int64]*sync.Mutex
+	cfg    config.Config
+	db     *store.Store
+	client *FlowMusicClient
+
+	leaseMu        sync.Mutex
+	leases         map[int64][]leaseEntry
+	cooldowns      map[int64]time.Time
+	nextLeaseToken uint64
+	leaseNotify    chan struct{}
+	leaseWaiters   int
+
+	refreshSF singleflight.Group
 }
 
 func NewAccountService(cfg config.Config, db *store.Store, client *FlowMusicClient) *AccountService {
-	return &AccountService{cfg: cfg, db: db, client: client, leases: map[int64]time.Time{}, refreshLocks: map[int64]*sync.Mutex{}}
+	return &AccountService{
+		cfg:         cfg,
+		db:          db,
+		client:      client,
+		leases:      make(map[int64][]leaseEntry),
+		cooldowns:   make(map[int64]time.Time),
+		leaseNotify: make(chan struct{}),
+	}
+}
+
+// MarkAccountCooldown temporarily skips an account after upstream HTTP 429 rate
+// limiting without incrementing error counters or permanently disabling it.
+func (s *AccountService) MarkAccountCooldown(id int64, d time.Duration) {
+	if id <= 0 {
+		return
+	}
+	if d <= 0 {
+		d = 30 * time.Second
+	}
+	until := time.Now().UTC().Add(d)
+	s.leaseMu.Lock()
+	if s.cooldowns == nil {
+		s.cooldowns = make(map[int64]time.Time)
+	}
+	if existing, ok := s.cooldowns[id]; !ok || until.After(existing) {
+		s.cooldowns[id] = until
+	}
+	s.leaseMu.Unlock()
+}
+
+// CooldownUntil returns the rate-limit cooldown deadline for an account if active.
+func (s *AccountService) CooldownUntil(id int64) (time.Time, bool) {
+	now := time.Now().UTC()
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	until, ok := s.cooldowns[id]
+	if !ok || !until.After(now) {
+		return time.Time{}, false
+	}
+	return until, true
 }
 
 func (s *AccountService) Start(ctx context.Context) {
@@ -47,7 +101,7 @@ func (s *AccountService) RunRefreshOnce(ctx context.Context) {
 	if err != nil || cfg == nil || !cfg.Enabled || !cfg.ATAutoRefreshEnabled {
 		return
 	}
-	accounts, err := s.db.GetActiveAccounts(ctx)
+	accounts, err := s.db.GetActiveAccountsSnapshot(ctx)
 	if err != nil {
 		return
 	}
@@ -56,6 +110,7 @@ func (s *AccountService) RunRefreshOnce(ctx context.Context) {
 		lead = s.cfg.TokenRefreshLead
 	}
 	now := time.Now().UTC()
+	var due []int64
 	for _, account := range accounts {
 		if s.isLeased(account.ID, now) {
 			continue
@@ -63,13 +118,67 @@ func (s *AccountService) RunRefreshOnce(ctx context.Context) {
 		if !account.AutoRefreshEnabled || !canRefreshAccount(account) || !shouldRefreshAccount(account, lead, now) {
 			continue
 		}
-		_, _ = s.RefreshAccount(ctx, account.ID)
+		due = append(due, account.ID)
 	}
+	if len(due) == 0 {
+		return
+	}
+	if len(due) == 1 {
+		_, _ = s.RefreshAccount(ctx, due[0])
+		return
+	}
+	workers := maxConcurrentTokenRefreshes
+	if len(due) < workers {
+		workers = len(due)
+	}
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, id := range due {
+		if ctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(accountID int64) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			_, _ = s.RefreshAccount(ctx, accountID)
+		}(id)
+	}
+	wg.Wait()
 }
 
 func (s *AccountService) RefreshAccount(ctx context.Context, id int64) (*domain.Account, error) {
-	unlock := s.lockAccountRefresh(id)
-	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := strconv.FormatInt(id, 10)
+	ch := s.refreshSF.DoChan(key, func() (any, error) {
+		timeout := s.cfg.UpstreamTimeout
+		if timeout <= 0 {
+			timeout = 2 * time.Minute
+		}
+		opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		return s.refreshAccountDirect(opCtx, id)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		var acc *domain.Account
+		if res.Val != nil {
+			acc = res.Val.(*domain.Account)
+		}
+		if acc != nil {
+			cp := *acc
+			return &cp, res.Err
+		}
+		return nil, res.Err
+	}
+}
+
+func (s *AccountService) refreshAccountDirect(ctx context.Context, id int64) (*domain.Account, error) {
 	account, err := s.db.GetAccount(ctx, id)
 	if err != nil {
 		return nil, err
@@ -190,36 +299,196 @@ func (s *AccountService) AcquireLeaseExcluding(ctx context.Context, excluded map
 	if leaseTTL <= 0 {
 		leaseTTL = 10 * time.Minute
 	}
-	baseExcluded := cloneExcluded(excluded)
-	for {
-		mergedExcluded := cloneExcluded(baseExcluded)
-		activeLeases := s.activeLeases(time.Now().UTC())
-		for id := range activeLeases {
-			mergedExcluded[id] = struct{}{}
-		}
-		account, err := s.acquireExcluding(ctx, mergedExcluded)
-		if err != nil {
-			if len(activeLeases) == 0 {
-				return nil, func() {}, err
+	var skipped map[int64]struct{}
+	var lastErr error
+	var waitTimer *time.Timer
+	defer func() {
+		if waitTimer != nil {
+			if !waitTimer.Stop() {
+				select {
+				case <-waitTimer.C:
+				default:
+				}
 			}
-			if waitErr := waitForLeaseRetry(ctx); waitErr != nil {
+		}
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, func() {}, err
+		}
+		accounts, err := s.db.GetActiveAccountsSnapshot(ctx)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		pollingMode := s.isPollingCallMode(ctx)
+		refreshEnabled, refreshLead := s.tokenRefreshPolicy(ctx)
+		defaultProxy := s.effectiveDefaultProxy(ctx)
+		now := time.Now().UTC()
+
+		// Pick the best eligible account with the lowest current in-flight count
+		// in a single pass under leaseMu, waking waiters immediately on release.
+		chosenIdx, leaseToken, anyAtCapacity, earliestExpiry, waitCh := s.selectAndLeaseCandidate(
+			accounts, excluded, skipped, pollingMode, refreshEnabled, refreshLead, now, leaseTTL,
+		)
+		if chosenIdx < 0 {
+			if !anyAtCapacity {
+				if lastErr != nil {
+					return nil, func() {}, fmt.Errorf("no active FlowMusic account with usable Bearer token; last refresh error: %w", lastErr)
+				}
+				return nil, func() {}, fmt.Errorf("no active FlowMusic account with usable Bearer token")
+			}
+			waitErr := s.waitForLeaseEvent(ctx, waitCh, earliestExpiry, &waitTimer)
+			if waitErr != nil {
 				return nil, func() {}, waitErr
 			}
 			continue
 		}
-		if s.tryLease(account.ID, leaseTTL) {
-			var once sync.Once
-			release := func() {
-				once.Do(func() {
-					s.releaseLease(account.ID)
-				})
-			}
-			return account, release, nil
+
+		account := accounts[chosenIdx]
+		if strings.TrimSpace(account.ProxyURL) == "" {
+			account.ProxyURL = defaultProxy
 		}
-		if err := waitForLeaseRetry(ctx); err != nil {
-			return nil, func() {}, err
+		var once sync.Once
+		release := func() {
+			once.Do(func() {
+				s.releaseLeaseToken(account.ID, leaseToken)
+			})
+		}
+
+		if refreshEnabled && account.AutoRefreshEnabled && canRefreshAccount(account) && shouldRefreshAccount(account, refreshLead, now) {
+			refreshed, err := s.RefreshAccount(ctx, account.ID)
+			if err != nil {
+				lastErr = err
+				if hasCurrentFlowBearer(account, now) {
+					return &account, release, nil
+				}
+				release()
+				if skipped == nil {
+					skipped = make(map[int64]struct{}, 4)
+				}
+				skipped[account.ID] = struct{}{}
+				continue
+			}
+			if refreshed != nil && hasCurrentFlowBearer(*refreshed, now) {
+				if strings.TrimSpace(refreshed.ProxyURL) == "" {
+					refreshed.ProxyURL = defaultProxy
+				}
+				return refreshed, release, nil
+			}
+			release()
+			if skipped == nil {
+				skipped = make(map[int64]struct{}, 4)
+			}
+			skipped[account.ID] = struct{}{}
+			continue
+		}
+
+		return &account, release, nil
+	}
+}
+
+func (s *AccountService) selectAndLeaseCandidate(
+	accounts []domain.Account,
+	excluded map[int64]struct{},
+	skipped map[int64]struct{},
+	pollingMode bool,
+	refreshEnabled bool,
+	refreshLead time.Duration,
+	now time.Time,
+	leaseTTL time.Duration,
+) (chosenIdx int, token uint64, anyAtCapacity bool, earliestExpiry time.Time, waitCh chan struct{}) {
+	chosenIdx = -1
+	bestInFlight := 1 << 30
+
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	if s.leases == nil {
+		s.leases = make(map[int64][]leaseEntry)
+	}
+	if s.leaseNotify == nil {
+		s.leaseNotify = make(chan struct{})
+	}
+	waitCh = s.leaseNotify
+
+	for i := range accounts {
+		account := accounts[i]
+		if excluded != nil {
+			if _, skip := excluded[account.ID]; skip {
+				continue
+			}
+		}
+		if skipped != nil {
+			if _, skip := skipped[account.ID]; skip {
+				continue
+			}
+		}
+		usableNow := hasCurrentFlowBearer(account, now)
+		refreshable := refreshEnabled && account.AutoRefreshEnabled && canRefreshAccount(account) && shouldRefreshAccount(account, refreshLead, now)
+		if !usableNow && !refreshable {
+			continue
+		}
+
+		if until, ok := s.cooldowns[account.ID]; ok {
+			if until.After(now) {
+				anyAtCapacity = true
+				if earliestExpiry.IsZero() || until.Before(earliestExpiry) {
+					earliestExpiry = until
+				}
+				continue
+			}
+			delete(s.cooldowns, account.ID)
+		}
+
+		active := s.pruneLocked(account.ID, now)
+		maxSlots := domain.TierMaxConcurrency(account.SubscriptionTier)
+		if len(active) >= maxSlots {
+			anyAtCapacity = true
+			for _, entry := range active {
+				if earliestExpiry.IsZero() || entry.expiresAt.Before(earliestExpiry) {
+					earliestExpiry = entry.expiresAt
+				}
+			}
+			continue
+		}
+
+		inflight := len(active)
+		if chosenIdx < 0 || inflight < bestInFlight || (inflight == bestInFlight && candidateBetter(account, accounts[chosenIdx], pollingMode)) {
+			chosenIdx = i
+			bestInFlight = inflight
 		}
 	}
+
+	if chosenIdx < 0 {
+		if anyAtCapacity {
+			s.leaseWaiters++
+		}
+		return -1, 0, anyAtCapacity, earliestExpiry, waitCh
+	}
+
+	s.nextLeaseToken++
+	token = s.nextLeaseToken
+	id := accounts[chosenIdx].ID
+	s.leases[id] = append(s.leases[id], leaseEntry{token: token, expiresAt: now.Add(leaseTTL)})
+	return chosenIdx, token, anyAtCapacity, earliestExpiry, waitCh
+}
+
+func candidateBetter(left, right domain.Account, pollingMode bool) bool {
+	if pollingMode {
+		// Preserve SQL ORDER BY last_used_at ASC, id ASC (earlier slice index wins).
+		return false
+	}
+	if left.ConsecutiveErrorCount != right.ConsecutiveErrorCount {
+		return left.ConsecutiveErrorCount < right.ConsecutiveErrorCount
+	}
+	if left.ErrorCount != right.ErrorCount {
+		return left.ErrorCount < right.ErrorCount
+	}
+	leftUsed := accountUsedAt(left)
+	rightUsed := accountUsedAt(right)
+	if !leftUsed.Equal(rightUsed) {
+		return leftUsed.Before(rightUsed)
+	}
+	return left.ID < right.ID
 }
 
 func (s *AccountService) acquireExcluding(ctx context.Context, excluded map[int64]struct{}) (*domain.Account, error) {
@@ -229,13 +498,16 @@ func (s *AccountService) acquireExcluding(ctx context.Context, excluded map[int6
 	}
 	accounts = s.orderAccountsForCallMode(ctx, accounts)
 	refreshEnabled, refreshLead := s.tokenRefreshPolicy(ctx)
+	defaultProxy := s.effectiveDefaultProxy(ctx)
 	var lastErr error
 	now := time.Now().UTC()
 	for _, account := range accounts {
 		if _, skip := excluded[account.ID]; skip {
 			continue
 		}
-		s.applyDefaultProxy(ctx, &account)
+		if strings.TrimSpace(account.ProxyURL) == "" {
+			account.ProxyURL = defaultProxy
+		}
 		if refreshEnabled && account.AutoRefreshEnabled && canRefreshAccount(account) && shouldRefreshAccount(account, refreshLead, now) {
 			refreshed, err := s.RefreshAccount(ctx, account.ID)
 			if err != nil {
@@ -246,6 +518,9 @@ func (s *AccountService) acquireExcluding(ctx context.Context, excluded map[int6
 				continue
 			}
 			if refreshed != nil && hasCurrentFlowBearer(*refreshed, now) {
+				if strings.TrimSpace(refreshed.ProxyURL) == "" {
+					refreshed.ProxyURL = defaultProxy
+				}
 				return refreshed, nil
 			}
 			continue
@@ -260,83 +535,90 @@ func (s *AccountService) acquireExcluding(ctx context.Context, excluded map[int6
 	return nil, fmt.Errorf("no active FlowMusic account with usable Bearer token")
 }
 
-func cloneExcluded(excluded map[int64]struct{}) map[int64]struct{} {
-	out := make(map[int64]struct{}, len(excluded))
-	for id := range excluded {
-		out[id] = struct{}{}
+func (s *AccountService) pruneLocked(id int64, now time.Time) []leaseEntry {
+	entries := s.leases[id]
+	if len(entries) == 0 {
+		return nil
 	}
-	return out
-}
-
-func (s *AccountService) activeLeases(now time.Time) map[int64]struct{} {
-	s.leaseMu.Lock()
-	defer s.leaseMu.Unlock()
-	out := map[int64]struct{}{}
-	for id, expiresAt := range s.leases {
-		if !expiresAt.After(now) {
-			delete(s.leases, id)
-			continue
+	n := 0
+	for _, entry := range entries {
+		if entry.expiresAt.After(now) {
+			entries[n] = entry
+			n++
 		}
-		out[id] = struct{}{}
 	}
-	return out
+	if n == 0 {
+		s.leases[id] = entries[:0]
+		return nil
+	}
+	entries = entries[:n]
+	s.leases[id] = entries
+	return entries
 }
 
 func (s *AccountService) isLeased(id int64, now time.Time) bool {
 	s.leaseMu.Lock()
 	defer s.leaseMu.Unlock()
-	expiresAt, ok := s.leases[id]
-	if !ok {
-		return false
-	}
-	if !expiresAt.After(now) {
-		delete(s.leases, id)
-		return false
-	}
-	return true
+	return len(s.pruneLocked(id, now)) > 0
 }
 
-func (s *AccountService) tryLease(id int64, ttl time.Duration) bool {
-	now := time.Now().UTC()
+func (s *AccountService) releaseLeaseToken(id int64, token uint64) {
 	s.leaseMu.Lock()
-	defer s.leaseMu.Unlock()
-	if s.leases == nil {
-		s.leases = map[int64]time.Time{}
+	entries := s.leases[id]
+	removed := false
+	for i, entry := range entries {
+		if entry.token == token {
+			last := len(entries) - 1
+			entries[i] = entries[last]
+			entries = entries[:last]
+			removed = true
+			break
+		}
 	}
-	if expiresAt, ok := s.leases[id]; ok && expiresAt.After(now) {
-		return false
+	if removed {
+		s.leases[id] = entries
+		if s.leaseWaiters > 0 && s.leaseNotify != nil {
+			close(s.leaseNotify)
+			s.leaseNotify = make(chan struct{})
+		}
 	}
-	s.leases[id] = now.Add(ttl)
-	return true
+	s.leaseMu.Unlock()
 }
 
-func (s *AccountService) releaseLease(id int64) {
-	s.leaseMu.Lock()
-	defer s.leaseMu.Unlock()
-	delete(s.leases, id)
-}
-
-func (s *AccountService) lockAccountRefresh(id int64) func() {
-	s.refreshMu.Lock()
-	if s.refreshLocks == nil {
-		s.refreshLocks = map[int64]*sync.Mutex{}
+func (s *AccountService) waitForLeaseEvent(ctx context.Context, waitCh <-chan struct{}, earliestExpiry time.Time, timerRef **time.Timer) error {
+	defer func() {
+		s.leaseMu.Lock()
+		if s.leaseWaiters > 0 {
+			s.leaseWaiters--
+		}
+		s.leaseMu.Unlock()
+	}()
+	waitDur := 200 * time.Millisecond
+	if !earliestExpiry.IsZero() {
+		if until := time.Until(earliestExpiry); until > 0 && until < waitDur {
+			waitDur = until
+		} else if until <= 0 {
+			return nil
+		}
 	}
-	lock := s.refreshLocks[id]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		s.refreshLocks[id] = lock
+	timer := *timerRef
+	if timer == nil {
+		timer = time.NewTimer(waitDur)
+		*timerRef = timer
+	} else {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(waitDur)
 	}
-	s.refreshMu.Unlock()
-	lock.Lock()
-	return lock.Unlock
-}
-
-func waitForLeaseRetry(ctx context.Context) error {
-	timer := time.NewTimer(200 * time.Millisecond)
-	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-waitCh:
+		return nil
 	case <-timer.C:
 		return nil
 	}
@@ -344,7 +626,7 @@ func waitForLeaseRetry(ctx context.Context) error {
 
 func (s *AccountService) tokenRefreshPolicy(ctx context.Context) (bool, time.Duration) {
 	lead := s.cfg.TokenRefreshLead
-	cfg, err := s.db.GetTokenRefreshConfig(ctx)
+	cfg, err := s.db.GetTokenRefreshConfigSnapshot(ctx)
 	if err != nil || cfg == nil {
 		return true, lead
 	}
@@ -354,26 +636,17 @@ func (s *AccountService) tokenRefreshPolicy(ctx context.Context) (bool, time.Dur
 	return cfg.Enabled && cfg.ATAutoRefreshEnabled, lead
 }
 
+func (s *AccountService) isPollingCallMode(ctx context.Context) bool {
+	cfg, err := s.db.GetCallLogicConfigSnapshot(ctx)
+	return err != nil || cfg == nil || strings.EqualFold(strings.TrimSpace(cfg.CallMode), "polling")
+}
+
 func (s *AccountService) orderAccountsForCallMode(ctx context.Context, accounts []domain.Account) []domain.Account {
-	cfg, err := s.db.GetCallLogicConfig(ctx)
-	if err != nil || cfg == nil || strings.EqualFold(strings.TrimSpace(cfg.CallMode), "polling") {
+	if s.isPollingCallMode(ctx) {
 		return accounts
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
-		left := accounts[i]
-		right := accounts[j]
-		if left.ConsecutiveErrorCount != right.ConsecutiveErrorCount {
-			return left.ConsecutiveErrorCount < right.ConsecutiveErrorCount
-		}
-		if left.ErrorCount != right.ErrorCount {
-			return left.ErrorCount < right.ErrorCount
-		}
-		leftUsed := accountUsedAt(left)
-		rightUsed := accountUsedAt(right)
-		if !leftUsed.Equal(rightUsed) {
-			return leftUsed.Before(rightUsed)
-		}
-		return left.ID < right.ID
+		return candidateBetter(accounts[i], accounts[j], false)
 	})
 	return accounts
 }
@@ -385,15 +658,18 @@ func accountUsedAt(account domain.Account) time.Time {
 	return account.LastUsedAt.UTC()
 }
 
+func (s *AccountService) effectiveDefaultProxy(ctx context.Context) string {
+	if cfg, err := s.db.GetProxyConfigSnapshot(ctx); err == nil && cfg != nil && cfg.ProxyEnabled {
+		return strings.TrimSpace(cfg.ProxyURL)
+	}
+	return strings.TrimSpace(s.cfg.DefaultProxyURL)
+}
+
 func (s *AccountService) applyDefaultProxy(ctx context.Context, account *domain.Account) {
 	if account == nil || strings.TrimSpace(account.ProxyURL) != "" {
 		return
 	}
-	if cfg, err := s.db.GetProxyConfig(ctx); err == nil && cfg != nil && cfg.ProxyEnabled {
-		account.ProxyURL = strings.TrimSpace(cfg.ProxyURL)
-		return
-	}
-	account.ProxyURL = strings.TrimSpace(s.cfg.DefaultProxyURL)
+	account.ProxyURL = s.effectiveDefaultProxy(ctx)
 }
 
 func (s *AccountService) refreshAccountByProtocol(ctx context.Context, account domain.Account) (domain.Account, error) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"flowmusic2api/internal/config"
@@ -68,17 +69,25 @@ func NewGenerationService(cfg config.Config, db *store.Store, accounts *AccountS
 	return &GenerationService{cfg: cfg, db: db, accounts: accounts, client: client, cache: cache}
 }
 
+// Cache returns the configured media cache instance.
+func (s *GenerationService) Cache() *storage.Cache {
+	return s.cache
+}
+
 func (s *GenerationService) Generate(ctx context.Context, prompt, model string) (GenerationOutput, error) {
 	return s.GenerateWithProgress(ctx, prompt, model, nil)
 }
 
 func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, model string, onProgress ProgressFunc) (GenerationOutput, error) {
 	var output GenerationOutput
+	var emitMu sync.Mutex
 	emit := func(stage, message string, progress int) {
 		if onProgress == nil || strings.TrimSpace(message) == "" {
 			return
 		}
+		emitMu.Lock()
 		onProgress(GenerationProgress{Stage: stage, Message: message, Progress: progress})
+		emitMu.Unlock()
 	}
 	runtime := s.effectiveGenerationRuntimeConfig(ctx)
 	if runtime.Timeout > 0 {
@@ -112,17 +121,50 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 			Progress:    1,
 		})
 
+		var activeConversationID string
+		var convIDMu sync.Mutex
+		setConversationID := func(id string) {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				return
+			}
+			convIDMu.Lock()
+			activeConversationID = id
+			convIDMu.Unlock()
+		}
+		stopUpstreamIfCanceled := func() {
+			convIDMu.Lock()
+			cid := activeConversationID
+			convIDMu.Unlock()
+			if cid == "" {
+				return
+			}
+			accCopy := *account
+			go func() {
+				stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = s.client.StopConversation(stopCtx, accCopy, cid, false)
+			}()
+		}
+
 		shouldFallback := func(err error) bool {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				stopUpstreamIfCanceled()
 				emit("request_stopped", fmt.Sprintf("生成请求已结束: %s", err.Error()), 100)
 				s.failLog(ctx, logID, account.ID, reqPayload, start, err)
 				_ = s.db.TouchAccountUsed(context.Background(), account.ID)
 				return false
 			}
+			if retryAfter, ok := isRateLimitFailure(err); ok {
+				s.accounts.MarkAccountCooldown(account.ID, retryAfter)
+				emit("account_cooldown", fmt.Sprintf("账号 %d 触发上游限流，冷却 %s 并切换账号...", account.ID, retryAfter.Round(time.Second)), 5)
+				excludedAccounts[account.ID] = struct{}{}
+				releaseAccount()
+				return true
+			}
 			emit("account_failed", fmt.Sprintf("账号 %d 生成失败: %s", account.ID, err.Error()), 0)
 			s.failLog(ctx, logID, account.ID, reqPayload, start, err)
-			s.recordFailure(ctx, account.ID)
-			_ = s.db.TouchAccountUsed(context.Background(), account.ID)
+			s.recordFailureWithTouch(ctx, account.ID, true)
 			if !isAuthFailure(err) {
 				return false
 			}
@@ -134,7 +176,7 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 		}
 
 		emit("conversation_starting", "提交 FlowMusic 音乐生成请求...", 10)
-		convResult, err := retryValueUnless(ctx, runtime.MaxAttempts, isAuthFailure, func() (ConversationResult, error) {
+		convResult, err := retryValueUnless(ctx, runtime.MaxAttempts, isAuthOrRateLimitFailure, func() (ConversationResult, error) {
 			return s.client.StartConversation(ctx, *account, prompt, model)
 		})
 		if err != nil {
@@ -144,20 +186,21 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 			return output, err
 		}
 		output.JobID = convResult.JobID
+		setConversationID(convResult.JobID)
 		output.OperationIDs = append(output.OperationIDs, convResult.OperationIDs...)
 		output.ClipIDs = append(output.ClipIDs, convResult.ClipIDs...)
 		emit("conversation_started", fmt.Sprintf("FlowMusic 任务已创建: %s", convResult.JobID), 25)
-		_ = s.db.UpdateRequestLog(ctx, logID, domain.RequestLog{
-			AccountID:   &account.ID,
-			RequestBody: string(reqPayload),
-			StatusCode:  102,
-			StatusText:  "streaming",
-			Progress:    30,
-		})
+		_ = s.db.UpdateRequestLogProgress(ctx, logID, "streaming", 30)
 
 		emit("streaming", "等待上游流式工具调用...", 30)
-		stream, err := retryValueUnless(ctx, runtime.MaxAttempts, isAuthFailure, func() (ConversationResult, error) {
+		stream, err := retryValueUnless(ctx, runtime.MaxAttempts, isAuthOrRateLimitFailure, func() (ConversationResult, error) {
 			return s.client.StreamMessagesWithEvents(ctx, *account, convResult.JobID, func(event ConversationStreamEvent) {
+				if event.Event == "conversation_id" {
+					var cidPayload map[string]any
+					if json.Unmarshal([]byte(event.Data), &cidPayload) == nil {
+						setConversationID(findString(cidPayload, "id"))
+					}
+				}
 				for _, message := range event.ProgressMessages() {
 					emit("upstream_stream", message, 35)
 				}
@@ -172,9 +215,7 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 		output.RawEvents = stream.RawEvents
 		output.OperationIDs = append(output.OperationIDs, stream.OperationIDs...)
 		output.ClipIDs = append(output.ClipIDs, stream.ClipIDs...)
-		_ = s.db.UpdateRequestLog(ctx, logID, domain.RequestLog{
-			AccountID: &account.ID, StatusCode: 102, StatusText: "generating", Progress: 50,
-		})
+		_ = s.db.UpdateRequestLogProgress(ctx, logID, "generating", 50)
 		if len(output.ClipIDs) == 0 {
 			pollIDs := uniqueStrings(append(convResult.OperationIDs, stream.OperationIDs...))
 			if len(pollIDs) == 0 {
@@ -213,9 +254,7 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 				output.ClipIDs = clipIDs
 			}
 		}
-		_ = s.db.UpdateRequestLog(ctx, logID, domain.RequestLog{
-			AccountID: &account.ID, StatusCode: 102, StatusText: "processing", Progress: 70,
-		})
+		_ = s.db.UpdateRequestLogProgress(ctx, logID, "processing", 70)
 		emit("clips_loading", "获取歌曲素材信息...", 70)
 		clips, err := retryValueUnless(ctx, runtime.MaxAttempts, isAuthFailure, func() ([]ClipResult, error) {
 			return s.client.GetClips(ctx, *account, output.ClipIDs)
@@ -226,33 +265,28 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 			}
 			return output, err
 		}
+		// Upstream FlowMusic API calls are complete; release the account slot early
+		// before potentially slow media downloads and local/S3/R2 caching.
+		releaseAccount()
 		if len(clips) == 0 {
 			err := fmt.Errorf("flowmusic returned no clips")
 			s.failLog(ctx, logID, account.ID, reqPayload, start, err)
 			s.recordFailure(ctx, account.ID)
 			return output, err
 		}
-		hasAudio := false
-		for _, clip := range clips {
-			item, ok, err := s.buildClipOutput(ctx, clip, runtime.MaxAttempts, emit)
-			if err != nil {
-				cacheErr := err
-				s.failLog(ctx, logID, account.ID, reqPayload, start, cacheErr)
-				s.recordFailure(ctx, account.ID)
-				return output, cacheErr
-			}
-			if !ok {
-				continue
-			}
-			hasAudio = true
-			output.Clips = append(output.Clips, item)
+		builtClips, err := s.buildClipOutputsParallel(ctx, clips, runtime.MaxAttempts, emit)
+		if err != nil {
+			s.failLog(ctx, logID, account.ID, reqPayload, start, err)
+			s.recordFailure(ctx, account.ID)
+			return output, err
 		}
-		if !hasAudio {
+		if len(builtClips) == 0 {
 			err := fmt.Errorf("flowmusic returned clips without audio")
 			s.failLog(ctx, logID, account.ID, reqPayload, start, err)
 			s.recordFailure(ctx, account.ID)
 			return output, err
 		}
+		output.Clips = builtClips
 		respPayload, _ := json.Marshal(output)
 		_ = s.db.UpdateRequestLog(ctx, logID, domain.RequestLog{
 			AccountID:       &account.ID,
@@ -264,8 +298,7 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 			StatusText:      "success",
 			Progress:        100,
 		})
-		_ = s.db.IncrementAccountStat(ctx, account.ID, "music", true)
-		_ = s.db.TouchAccountUsed(context.Background(), account.ID)
+		_ = s.db.RecordAccountGenerationResult(context.Background(), account.ID, "music", true)
 		emit("completed", "音乐生成完成，准备返回结果", 100)
 		return output, nil
 	}
@@ -273,11 +306,14 @@ func (s *GenerationService) GenerateWithProgress(ctx context.Context, prompt, mo
 
 func (s *GenerationService) LookupResult(ctx context.Context, lookup GenerationResultLookup, onProgress ProgressFunc) (GenerationOutput, error) {
 	var output GenerationOutput
+	var emitMu sync.Mutex
 	emit := func(stage, message string, progress int) {
 		if onProgress == nil || strings.TrimSpace(message) == "" {
 			return
 		}
+		emitMu.Lock()
 		onProgress(GenerationProgress{Stage: stage, Message: message, Progress: progress})
+		emitMu.Unlock()
 	}
 	runtime := s.effectiveGenerationRuntimeConfig(ctx)
 	if runtime.Timeout > 0 {
@@ -344,26 +380,62 @@ func (s *GenerationService) LookupResult(ctx context.Context, lookup GenerationR
 	if err != nil {
 		return output, err
 	}
+	release()
 	if len(clips) == 0 {
 		return output, fmt.Errorf("flowmusic returned no clips")
 	}
-	hasAudio := false
-	for _, clip := range clips {
-		item, ok, err := s.buildClipOutput(ctx, clip, runtime.MaxAttempts, emit)
-		if err != nil {
-			return output, err
-		}
-		if !ok {
-			continue
-		}
-		hasAudio = true
-		output.Clips = append(output.Clips, item)
+	builtClips, err := s.buildClipOutputsParallel(ctx, clips, runtime.MaxAttempts, emit)
+	if err != nil {
+		return output, err
 	}
-	if !hasAudio {
+	if len(builtClips) == 0 {
 		return output, fmt.Errorf("flowmusic returned clips without audio")
 	}
+	output.Clips = builtClips
 	emit("completed", "后查结果完成", 100)
 	return output, nil
+}
+
+func (s *GenerationService) buildClipOutputsParallel(ctx context.Context, clips []ClipResult, attempts int, emit progressEmitter) ([]ClipOutput, error) {
+	if len(clips) == 0 {
+		return nil, nil
+	}
+	if len(clips) == 1 {
+		item, ok, err := s.buildClipOutput(ctx, clips[0], attempts, emit)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, nil
+		}
+		return []ClipOutput{item}, nil
+	}
+	type clipBuildResult struct {
+		item ClipOutput
+		ok   bool
+		err  error
+	}
+	results := make([]clipBuildResult, len(clips))
+	var wg sync.WaitGroup
+	for i, clip := range clips {
+		wg.Add(1)
+		go func(idx int, c ClipResult) {
+			defer wg.Done()
+			item, ok, err := s.buildClipOutput(ctx, c, attempts, emit)
+			results[idx] = clipBuildResult{item: item, ok: ok, err: err}
+		}(i, clip)
+	}
+	wg.Wait()
+	out := make([]ClipOutput, 0, len(clips))
+	for _, res := range results {
+		if res.err != nil {
+			return nil, res.err
+		}
+		if res.ok {
+			out = append(out, res.item)
+		}
+	}
+	return out, nil
 }
 
 func newClipOutput(clip ClipResult) ClipOutput {
@@ -382,7 +454,7 @@ func newClipOutput(clip ClipResult) ClipOutput {
 
 type progressEmitter func(stage, message string, progress int)
 
-// buildClipOutput caches media for one clip.
+// buildClipOutput caches media for one clip concurrently across audio/wav/image/video.
 // Primary audio cache failures are hard errors; wav/image/video soft-fail to original URLs
 // because FlowMusic often returns wav_url before the object is actually available (HTTP 404).
 func (s *GenerationService) buildClipOutput(ctx context.Context, clip ClipResult, attempts int, emit progressEmitter) (ClipOutput, bool, error) {
@@ -391,55 +463,80 @@ func (s *GenerationService) buildClipOutput(ctx context.Context, clip ClipResult
 	}
 	item := newClipOutput(clip)
 	label := firstNonEmpty(clip.Title, clip.ID)
+
+	var (
+		wg       sync.WaitGroup
+		audioRef domain.MediaRef
+		audioErr error
+		wavRef   *domain.MediaRef
+		imgRef   *domain.MediaRef
+		vidRef   *domain.MediaRef
+	)
 	if clip.AudioURL != "" {
 		if emit != nil {
 			emit("caching", fmt.Sprintf("缓存音频文件: %s", label), 82)
 		}
-		ref, err := s.cacheRequiredURL(ctx, attempts, clip.AudioURL)
-		if err != nil {
-			return ClipOutput{}, false, fmt.Errorf("cache audio: %w", err)
-		}
-		item.Audio = ref
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ref, err := s.cacheRequiredURL(ctx, attempts, clip.AudioURL)
+			if err != nil {
+				audioErr = fmt.Errorf("cache audio: %w", err)
+				return
+			}
+			audioRef = ref
+		}()
 	}
 	if clip.WavURL != "" {
 		if emit != nil {
 			emit("caching", fmt.Sprintf("缓存 WAV 文件: %s", label), 86)
 		}
-		ref, fallback, err := s.cacheOptionalURL(ctx, attempts, clip.WavURL)
-		if err != nil {
-			return ClipOutput{}, false, fmt.Errorf("cache wav: %w", err)
-		}
-		item.Wav = &ref
-		if fallback && emit != nil {
-			emit("caching", fmt.Sprintf("WAV 暂不可用，已回退原链接: %s", label), 86)
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ref, fallback, _ := s.cacheOptionalURL(ctx, attempts, clip.WavURL)
+			wavRef = &ref
+			if fallback && emit != nil {
+				emit("caching", fmt.Sprintf("WAV 暂不可用，已回退原链接: %s", label), 86)
+			}
+		}()
 	}
 	if clip.ImageURL != "" {
 		if emit != nil {
 			emit("caching", fmt.Sprintf("缓存封面: %s", label), 90)
 		}
-		ref, fallback, err := s.cacheOptionalURL(ctx, attempts, clip.ImageURL)
-		if err != nil {
-			return ClipOutput{}, false, fmt.Errorf("cache image: %w", err)
-		}
-		item.Image = &ref
-		if fallback && emit != nil {
-			emit("caching", fmt.Sprintf("封面缓存失败，已回退原链接: %s", label), 90)
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ref, fallback, _ := s.cacheOptionalURL(ctx, attempts, clip.ImageURL)
+			imgRef = &ref
+			if fallback && emit != nil {
+				emit("caching", fmt.Sprintf("封面缓存失败，已回退原链接: %s", label), 90)
+			}
+		}()
 	}
 	if clip.VideoURL != "" {
 		if emit != nil {
 			emit("caching", fmt.Sprintf("缓存视频: %s", label), 92)
 		}
-		ref, fallback, err := s.cacheOptionalURL(ctx, attempts, clip.VideoURL)
-		if err != nil {
-			return ClipOutput{}, false, fmt.Errorf("cache video: %w", err)
-		}
-		item.Video = &ref
-		if fallback && emit != nil {
-			emit("caching", fmt.Sprintf("视频缓存失败，已回退原链接: %s", label), 92)
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ref, fallback, _ := s.cacheOptionalURL(ctx, attempts, clip.VideoURL)
+			vidRef = &ref
+			if fallback && emit != nil {
+				emit("caching", fmt.Sprintf("视频缓存失败，已回退原链接: %s", label), 92)
+			}
+		}()
 	}
+	wg.Wait()
+	if audioErr != nil {
+		return ClipOutput{}, false, audioErr
+	}
+	item.Audio = audioRef
+	item.Wav = wavRef
+	item.Image = imgRef
+	item.Video = vidRef
 	return item, true, nil
 }
 
@@ -513,7 +610,7 @@ func streamAudioDiagnostics(stream ConversationResult) (bool, string) {
 	var texts []string
 	for _, raw := range stream.RawEvents {
 		event := parseConversationStreamEvent("", raw)
-		if event.ToolName == "audio__create_song" && (event.PartKind == "tool-call" || event.PartKind == "tool-return" || event.PartKind == "retry-prompt") {
+		if isSongGenerationTool(event.ToolName) && (event.PartKind == "tool-call" || event.PartKind == "tool-return" || event.PartKind == "retry-prompt") {
 			hasToolCall = true
 		}
 		switch event.PartKind {
@@ -542,7 +639,7 @@ func (s *GenerationService) effectiveGenerationRuntimeConfig(ctx context.Context
 		PollTimeout: s.cfg.GenerationTimeout,
 		MaxAttempts: 1,
 	}
-	if dbCfg, err := s.db.GetGenerationConfig(ctx); err == nil && dbCfg != nil {
+	if dbCfg, err := s.db.GetGenerationConfigSnapshot(ctx); err == nil && dbCfg != nil {
 		if dbCfg.Timeout > 0 {
 			cfg.Timeout = time.Duration(dbCfg.Timeout) * time.Second
 		}
@@ -615,12 +712,45 @@ func isAuthFailure(err error) bool {
 	return strings.Contains(text, "http 401") || strings.Contains(text, "http 403") || strings.Contains(text, "unauthorized") || strings.Contains(text, "forbidden")
 }
 
+func isRateLimitFailure(err error) (time.Duration, bool) {
+	if err == nil {
+		return 0, false
+	}
+	var upstreamErr *upstreamHTTPError
+	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusTooManyRequests {
+		d := upstreamErr.RetryAfter
+		if d <= 0 {
+			d = 30 * time.Second
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+func isAuthOrRateLimitFailure(err error) bool {
+	if isAuthFailure(err) {
+		return true
+	}
+	_, limited := isRateLimitFailure(err)
+	return limited
+}
+
 func (s *GenerationService) recordFailure(ctx context.Context, accountID int64) {
-	if err := s.db.IncrementAccountStat(ctx, accountID, "music", false); err != nil {
+	s.recordFailureWithTouch(ctx, accountID, false)
+}
+
+func (s *GenerationService) recordFailureWithTouch(ctx context.Context, accountID int64, touchUsed bool) {
+	var err error
+	if touchUsed {
+		err = s.db.RecordAccountGenerationResult(ctx, accountID, "music", false)
+	} else {
+		err = s.db.IncrementAccountStat(ctx, accountID, "music", false)
+	}
+	if err != nil {
 		return
 	}
 	threshold := 3
-	if cfg, err := s.db.GetAdminConfig(ctx); err == nil && cfg != nil && cfg.ErrorBan > 0 {
+	if cfg, err := s.db.GetAdminConfigSnapshot(ctx); err == nil && cfg != nil && cfg.ErrorBan > 0 {
 		threshold = cfg.ErrorBan
 	}
 	account, err := s.db.GetAccount(ctx, accountID)
